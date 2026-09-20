@@ -1,4 +1,14 @@
-## ADDED Requirements
+## Purpose
+
+A client-side calculator for evaluating a rental property purchase. Thirteen
+inputs — price, financing, rent, carrying costs, tax assumptions — recompute
+every output on change, with no submit step, so the user can feel how each
+assumption moves the return.
+
+> Purpose written retroactively; this capability predates the practice of
+> authoring it at propose time.
+
+## Requirements
 
 ### Requirement: Input parameters with live defaults
 The calculator SHALL present 13 editable input fields pre-filled with example values. All fields SHALL be numeric. Changes to any field SHALL trigger immediate recomputation of all output sections with no submit button required.

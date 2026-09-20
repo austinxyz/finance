@@ -1,4 +1,15 @@
-## ADDED Requirements
+## Purpose
+
+Freezes a runway analysis — its settings, exclusions, adjustments and every
+computed figure — into a saved report. The point is comparability over time:
+each snapshot records the assumptions that produced it, so a later reading can
+be trusted against an earlier one rather than silently reflecting changed
+inputs.
+
+> Purpose written retroactively; this capability predates the practice of
+> authoring it at propose time.
+
+## Requirements
 
 ### Requirement: Save current runway analysis as a report
 The system SHALL allow the user to save the current runway analysis state — including settings, excluded account IDs, expense adjustments, and all computed snapshot values — to the backend database. The save SHALL be triggered by a single button click with no confirmation dialog required. The report name SHALL be auto-generated as `runway-YYYY-MM-DD-report`.

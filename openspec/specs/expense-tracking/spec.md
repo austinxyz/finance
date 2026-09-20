@@ -11,7 +11,7 @@
 > 修改任何一条之前，先确认它是有意为之还是历史遗留。
 > 已知的实现与规范的偏离记在文末。
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: 两级分类树
 

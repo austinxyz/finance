@@ -1,4 +1,14 @@
-## ADDED Requirements
+## Purpose
+
+Answers "how long does the money last". Sums the family's liquid assets,
+derives a monthly burn rate from recent expenses, and projects the months of
+runway remaining and the date cash runs out. Which asset types count as liquid
+is the user's call, not a fixed rule.
+
+> Purpose written retroactively; this capability predates the practice of
+> authoring it at propose time.
+
+## Requirements
 
 ### Requirement: Liquid asset total computation
 The system SHALL compute total liquid assets by summing the most recent USD-converted value of each asset account belonging to the family, filtered to liquid asset types (CASH, STOCK, BROKERAGE, CRYPTO, DIGITAL_CURRENCY by default). The user SHALL be able to override which asset types are included via UI toggles.
