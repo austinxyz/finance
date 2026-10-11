@@ -102,6 +102,31 @@ desc = '(?i)(direct dep|payroll|dir dep)'
 action = "INCOME"
 note = "工资"
 
+[[rule]]
+name = "company-payment-inbound"
+desc = '(?i)company payment des:payments'
+direction = "in"
+action = "INCOME"
+note = "公司打款"
+
+# 校友会注册费是代收代付：一边收进来，同额转付给协会。
+# 两边都必须是 TRANSFER —— 只记一边会让当月凭空多/少掉这笔钱，
+# 两边都记开支则是凭空造出一笔从未发生的消费。
+# 必须排在 zelle-small-inbound-assumed-meal 之前（那条把 100 以下的
+# 入账一律当饭钱冲抵），也排在商户规则之前。
+
+[[rule]]
+name = "zju-alumni-dues-outbound"
+desc = '(?i)zelle payment to .*chekiang univ alumni'
+action = "TRANSFER"
+note = "代付校友会注册费，与同额代收对冲"
+
+[[rule]]
+name = "zju-alumni-dues-inbound"
+desc = '(?i)zelle payment from .*registration fee'
+action = "TRANSFER"
+note = "代收校友会注册费，与代付对冲"
+
 # ============================================================
 # 二、水电煤 / 通讯  → 68 住/水电煤物业
 # ============================================================
@@ -179,17 +204,57 @@ action = "EXPENSE"
 category = 67
 note = "Costco 门店采购按食品算（一次几百很正常）"
 
+[[rule]]
+name = "local-restaurants"
+desc = '(?i)(gochi japanese|pho mama|dh noodles|china mama|themelt|cocolini)'
+action = "EXPENSE"
+category = 67
+note = "常去的餐馆"
+
 # Costco 线上（WWW COSTCO COM）刻意不设规则。
 # 门店基本是食品采购，线上则是冰箱、轮胎、电子产品这类大件 ——
 # 金额相近但归类完全不同，且描述里没有任何商品信息可供判断。
 # 让闸门 1 每次拦下来问你一句，好过静默把一台冰箱记成买菜。
+
+# 下面两条必须排在 zelle-meal-share 之前。
+# 那条规则把 austin 列为聚餐关键词 —— 但那是人名，不是「吃饭」的意思。
+# 备注写 "pickup fee Austin" 的接送费因此被记成了聚餐（9 月 -92.00 实际中招）。
+# 备注说明钱买了什么，人名不说明；按备注匹配，而且要先匹配。
+
+[[rule]]
+name = "zelle-pickup-fee"
+desc = '(?i)zelle payment to .*pickup fee'
+action = "EXPENSE"
+category = 69
+note = "接送费，不是聚餐"
+
+# 下面这条是全文件唯一按人名匹配的规则，是有意为之不是疏漏。
+# 其余规则一律匹配备注或机构名 —— 这样第三方姓名不进仓库，
+# 而且换个人做同样的事规则照样命中。但这位收款人的汇款有时不写备注
+# （9/04 -110.00 整行只有姓名和 Conf#），两种办法都用不上。
+# 只匹配名、不匹配姓，足够精确又少露一点。
+# 他写了备注的汇款仍由上面 zelle-pickup-fee 命中，两条同归 69。
+
+[[rule]]
+name = "zelle-pickup-untagged"
+desc = '(?i)zelle payment to mingwang'
+action = "EXPENSE"
+category = 69
+note = "固定接送对象，部分汇款不写备注"
+
+[[rule]]
+name = "zju-activity-share"
+desc = '(?i)zelle payment to .*zju'
+action = "EXPENSE"
+category = 71
+note = "浙大校友活动分摊"
 
 [[rule]]
 name = "zelle-meal-share"
 desc = '(?i)zelle payment to .*(austin|dinner|lunch|food)'
 action = "EXPENSE"
 category = 67
-note = "聚餐分摊付出"
+note = "聚餐分摊付出。austin 是人名不是餐饮关键词 —— 具体用途看备注的规则排在本条之前"
 
 [[rule]]
 name = "zelle-meal-reimbursement"
@@ -212,14 +277,14 @@ note = "小额个人还款默认按 AA 饭钱冲抵饮食。同额同日常成�
 
 [[rule]]
 name = "gas-station"
-desc = '(?i)(chevron|shell oil|shell service|exxon|mobil|arco|valero|76 ?station|costco gas)'
+desc = '(?i)(chevron|shell oil|shell service|exxon|mobil|arco|valero|76 ?station|costco gas|speedway)'
 action = "EXPENSE"
 category = 69
 note = "加油"
 
 [[rule]]
 name = "rideshare-transit"
-desc = '(?i)(^uber(?! ?eats)|lyft|clipper|bart|caltrain|fastrak|parking|spothero)'
+desc = '(?i)(^uber(?! ?eats)|lyft|clipper|bart|caltrain|fastrak|parking|parkwhiz|spothero)'
 action = "EXPENSE"
 category = 69
 note = "打车/公交/停车过路费"
@@ -255,6 +320,20 @@ note = "机票；若是国内旅游应改 88 旅游"
 # ============================================================
 # 五、娱乐订阅  → 72 娱乐/娱乐健身
 # ============================================================
+
+[[rule]]
+name = "event-tickets"
+desc = '(?i)ticketmaster'
+action = "EXPENSE"
+category = 72
+note = "演出门票"
+
+[[rule]]
+name = "state-parks"
+desc = '(?i)(nv parks|state park)'
+action = "EXPENSE"
+category = 72
+note = "州立公园门票"
 
 [[rule]]
 name = "streaming-subscription"
@@ -297,6 +376,20 @@ category = 97
 note = "门诊"
 
 [[rule]]
+name = "kaiser-short-code"
+desc = '(?i)^kp ncal'
+action = "EXPENSE"
+category = 97
+note = "Kaiser 刷卡描述只写 KP NCAL，不含 kaiser 字样"
+
+[[rule]]
+name = "health-insurance-premium"
+desc = '(?i)ebay inc\. des:ins prem'
+action = "EXPENSE"
+category = 97
+note = "医疗保险费"
+
+[[rule]]
 name = "salon"
 desc = '(?i)(h-k hair|\bhair\b|salon|nail|\bspa\b)'
 action = "EXPENSE"
@@ -311,6 +404,20 @@ category = 95
 note = "假设为经营开支（AI 课程相关）；若属个人使用应改 72"
 
 [[rule]]
+name = "hosting"
+desc = '(?i)render\.com'
+action = "EXPENSE"
+category = 95
+note = "服务器托管，按经营开支"
+
+[[rule]]
+name = "card-annual-fee"
+desc = '(?i)annual membership fee'
+action = "EXPENSE"
+category = 80
+note = "信用卡年费 —— 是持卡成本，不对应任何消费类别"
+
+[[rule]]
 name = "atm-withdrawal"
 desc = '(?i)atm.*(withdrwl|withdrawal)'
 action = "EXPENSE"
@@ -320,6 +427,13 @@ note = "取现后花在哪无法从账单得知"
 # ============================================================
 # 七、模糊商户 — 下面这些经常分错，review.csv 里重点核对
 # ============================================================
+
+[[rule]]
+name = "solarium"
+desc = '(?i)solarium'
+action = "EXPENSE"
+category = 93
+note = "读着像餐馆，实际是美容 —— 正是本区存在的理由"
 
 [[rule]]
 name = "amazon-assumed-household"

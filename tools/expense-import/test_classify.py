@@ -258,3 +258,120 @@ class TestShippedRules(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSeptemberMerchants(unittest.TestCase):
+    """Rules added after September's BOA statement finally parsed.
+
+    Descriptions here carry only merchant names, organisation names and memo
+    text — never the third-party personal names the real Zelle rows contain.
+    That is also how the rules themselves are written: matching on "pickup fee"
+    rather than on who was paid keeps a recipient's name out of a tracked file
+    and generalises to the next person paid for the same thing.
+    """
+
+    def setUp(self) -> None:
+        from importer.report import Categories
+
+        here = Path(__file__).parent
+        cats = Categories.load(here / "categories.toml")
+        self.rules = load_rules(here / "rules.toml", valid_categories=cats.ids)
+
+    def one(self, desc: str, amount: str):
+        [result] = classify([txn(desc, amount)], self.rules)
+        return result
+
+    def test_pickup_fee_is_transport_not_dining(self) -> None:
+        """The regression that motivated this class.
+
+        ``zelle-meal-share`` lists ``austin`` among its meal keywords, so a
+        Zelle memo reading "pickup fee Austin" was filed as a shared meal. A
+        name is not a meal keyword: the memo says what the money bought, and
+        this must be matched before that rule gets a chance.
+        """
+        result = self.one('Zelle payment to SAMPLE PAYEE for "pickup fee Austin"; Conf# ab1', "-92.00")
+        self.assertIs(result.action, Action.EXPENSE)
+        self.assertEqual(result.minor_category_id, 69)
+
+    def test_alumni_registration_nets_to_zero_on_both_sides(self) -> None:
+        """Money collected and passed straight on is not spending.
+
+        Registration fees arrive from one person and leave to the association
+        in the same amount. Booking either side as an expense would invent
+        spending that never happened; booking only one would leave the month
+        off by that amount.
+        """
+        out = self.one("Zelle payment to NATIONAL CHEKIANG UNIV ALUMNI ASSOC NA for dues", "-90.00")
+        inbound = self.one('Zelle payment from SAMPLE PAYER for "registration fee"; Conf# ab2', "120.00")
+        self.assertIs(out.action, Action.TRANSFER)
+        self.assertIs(inbound.action, Action.TRANSFER)
+
+    def test_registration_inflow_beats_the_small_inbound_meal_default(self) -> None:
+        """``zelle-small-inbound-assumed-meal`` claims any inbound Zelle under
+        100 as a meal refund. A registration fee must be matched on its memo
+        first, whatever the amount."""
+        result = self.one('Zelle payment from SAMPLE PAYER for "registration fee"', "80.00")
+        self.assertIs(result.action, Action.TRANSFER)
+
+    def test_zju_activity_is_social(self) -> None:
+        result = self.one('Zelle payment to SAMPLE PAYEE for "zju meal fee"; Conf# ab3', "-60.00")
+        self.assertEqual(result.minor_category_id, 71)
+
+    def test_insurance_premium_debit(self) -> None:
+        result = self.one("EBAY INC. DES:INS PREM ID:NNNN INDN:SAMPLE CO ID:NNNN PPD", "-2317.71")
+        self.assertEqual(result.minor_category_id, 97)
+
+    def test_company_payment_inflow_is_income(self) -> None:
+        result = self.one("COMPANY PAYMENT DES:PAYMENTS ID:NNNN INDN:SAMPLE CO ID:NNNN", "320.00")
+        self.assertIs(result.action, Action.INCOME)
+
+    def test_restaurants(self) -> None:
+        for desc in (
+            "GOCHI JAPANESE FUSION TAP",
+            "PHO MAMA",
+            "DH NOODLES AND GRILL (",
+            "CHINA MAMA (SHANGHAI P",
+            "THEMELT",
+            "COCOLINI II",
+        ):
+            with self.subTest(desc=desc):
+                self.assertEqual(self.one(desc, "-100.00").minor_category_id, 67)
+
+    def test_solarium_is_grooming_not_dining(self) -> None:
+        """Reads like a restaurant, is not one — exactly the kind of merchant
+        the ambiguous section exists for."""
+        self.assertEqual(self.one("SOLARIUM", "-23.16").minor_category_id, 93)
+
+    def test_entertainment(self) -> None:
+        self.assertEqual(self.one("TM *TICKETMASTER", "-596.00").minor_category_id, 72)
+        self.assertEqual(self.one("NV PARKS VALLEY FIRE 1", "-15.00").minor_category_id, 72)
+
+    def test_card_annual_fee(self) -> None:
+        self.assertEqual(self.one("ANNUAL MEMBERSHIP FEE", "-95.00").minor_category_id, 80)
+
+    def test_hosting_is_business(self) -> None:
+        self.assertEqual(self.one("RENDER.COM", "-5.17").minor_category_id, 95)
+
+    def test_gas_and_parking(self) -> None:
+        self.assertEqual(self.one("68205 3926 SPEEDWAY", "-60.23").minor_category_id, 69)
+        self.assertEqual(self.one("ParkWhiz  Inc.", "-8.50").minor_category_id, 69)
+
+    def test_kaiser_copay_short_code(self) -> None:
+        """The existing medical rule matches ``kaiser``; the card descriptor
+        says ``KP NCAL``."""
+        self.assertEqual(self.one("KP NCAL 0209063 SJO", "-10.00").minor_category_id, 97)
+
+    def test_untagged_recurring_payee_is_transport(self) -> None:
+        """Some rows carry no memo at all, only a recipient.
+
+        Matching a person is a deliberate exception to how the rest of
+        rules.toml works — every other rule keys off a memo or an organisation,
+        which keeps third-party names out of a tracked file and generalises to
+        the next payee doing the same thing. Neither applies here: this row has
+        nothing but the name. Recorded as a conscious trade rather than an
+        oversight, and matched on the given name alone, which is enough to be
+        precise.
+        """
+        result = self.one("Zelle payment to MINGWANG Conf# ab4", "-110.00")
+        self.assertIs(result.action, Action.EXPENSE)
+        self.assertEqual(result.minor_category_id, 69)
