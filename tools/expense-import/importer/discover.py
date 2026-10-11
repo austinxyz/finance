@@ -23,6 +23,16 @@ from .parsers import parser_for
 #: Directory names are the accounting period itself.
 _PERIOD_RE = re.compile(r"^(\d{4})-(\d{2})$")
 
+#: Extensions discover will hand to a parser. BOA exports checking activity as
+#: either CSV or a space-aligned .txt, so extension alone does not identify a
+#: format — the parser registry still sniffs the header.
+_PARSEABLE_SUFFIXES = {".csv", ".txt"}
+
+#: Optional file declaring which sources had no activity this period. One
+#: source id per line; ``#`` starts a comment. It lives in the period directory
+#: beside the statements, because that is where the evidence for the claim is.
+NO_ACTIVITY_FILE = "NO-ACTIVITY"
+
 #: Environment variable overriding where the statement directories live.
 DEFAULT_DATA_ROOT_ENV = "FINANCE_DATA_ROOT"
 
@@ -52,6 +62,25 @@ class DiscoveryResult:
     sources: list[SourceResult] = field(default_factory=list)
     transactions: list[Txn] = field(default_factory=list)
     filtered_out: int = 0
+
+    #: Files in the directory this tool cannot read — a PDF statement, a stray
+    #: note. Reported rather than dropped: "the source is absent" and "the
+    #: source is sitting right there in a format I cannot parse" need different
+    #: fixes, and rendering them identically sends you looking for a statement
+    #: you already downloaded.
+    ignored: list[Path] = field(default_factory=list)
+
+    #: Sources declared to have had no activity this period, via NO-ACTIVITY.
+    #: Deliberately **not** merged into ``source_ids``: both satisfy the
+    #: missing-source gate, but only one actually contributed transactions, and
+    #: folding them together would let a dead source look alive for as long as
+    #: someone keeps writing its name in that file.
+    declared_empty: set[str] = field(default_factory=set)
+
+    @property
+    def covered_source_ids(self) -> set[str]:
+        """What the missing-source gate should treat as accounted for."""
+        return self.source_ids | self.declared_empty
 
     @property
     def source_ids(self) -> set[str]:
@@ -93,6 +122,35 @@ def period_from_dirname(name: str) -> str:
     return name
 
 
+def _read_no_activity(directory: Path) -> set[str]:
+    """Source ids declared to have had no activity, from ``NO-ACTIVITY``.
+
+    An unrecognised id is an error rather than a no-op. Silently ignoring one
+    would leave the gate still reporting that source missing, and the natural
+    reading of that is "the marker file does not work" — sending you to debug
+    the tool instead of the typo.
+    """
+    from .parsers.base import registered_sources
+
+    path = directory / NO_ACTIVITY_FILE
+    if not path.is_file():
+        return set()
+
+    known = registered_sources()
+    declared: set[str] = set()
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if line not in known:
+            raise DiscoveryError(
+                f"{path}:{lineno} 声明了未知来源 {line!r}\n"
+                f"已注册的来源: {', '.join(sorted(known))}"
+            )
+        declared.add(line)
+    return declared
+
+
 def discover(directory: Path) -> DiscoveryResult:
     """Parse every CSV in ``directory``, keeping only transactions in its period.
 
@@ -107,9 +165,18 @@ def discover(directory: Path) -> DiscoveryResult:
 
     period = period_from_dirname(directory.name)
 
-    csv_paths = sorted(p for p in directory.iterdir() if p.suffix.lower() == ".csv")
+    files = sorted(
+        p for p in directory.iterdir() if p.is_file() and p.name != NO_ACTIVITY_FILE
+    )
+    declared_empty = _read_no_activity(directory)
+    csv_paths = [p for p in files if p.suffix.lower() in _PARSEABLE_SUFFIXES]
+    ignored = [p for p in files if p.suffix.lower() not in _PARSEABLE_SUFFIXES]
     if not csv_paths:
-        raise DiscoveryError(f"目录 {directory} 下没有 CSV 文件")
+        detail = ""
+        if ignored:
+            names = ", ".join(p.name for p in ignored)
+            detail = f"\n目录里有本工具读不了的文件: {names}"
+        raise DiscoveryError(f"目录 {directory} 下没有可解析的账单文件{detail}")
 
     sources: list[SourceResult] = []
     kept: list[Txn] = []
@@ -117,9 +184,17 @@ def discover(directory: Path) -> DiscoveryResult:
         try:
             parser = parser_for(path)
         except ValueError as exc:
-            # parser_for's message already names the file, its header, and the
-            # registered parsers — exactly the diagnostics needed to add one.
-            raise DiscoveryError(str(exc)) from exc
+            # A .csv sitting in a period directory is unambiguously meant to be
+            # a statement, so failing to parse one is fatal: parser_for's
+            # message names the file, its header and the registered parsers —
+            # the diagnostics needed to add one.
+            if path.suffix.lower() == ".csv":
+                raise DiscoveryError(str(exc)) from exc
+            # A .txt is ambiguous — BOA exports checking activity as one, but so
+            # does any stray note. Report it instead of either crashing the
+            # month over a readme or, worse, dropping a statement in silence.
+            ignored.append(path)
+            continue
 
         parsed = parser.parse(path)
         in_period = [t for t in parsed if t.period == period]
@@ -138,4 +213,6 @@ def discover(directory: Path) -> DiscoveryResult:
         sources=sources,
         transactions=kept,
         filtered_out=sum(s.filtered_out for s in sources),
+        ignored=ignored,
+        declared_empty=declared_empty,
     )
