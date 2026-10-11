@@ -264,3 +264,88 @@ class TestParserSelectionIsUnambiguous(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# BOA offers the same checking activity as a space-aligned text report as well
+# as CSV. Fields are separated by runs of spaces, descriptions contain single
+# spaces, and the two money columns are right-aligned with variable padding —
+# so column offsets cannot be hardcoded; the two trailing money tokens are what
+# identify the row.
+BOA_CHECKING_TXT = """\
+Description                                                           Summary Amt.
+Beginning balance as of 09/01/2026                                       27,365.86
+Total credits                                                             7,585.03
+Total debits                                                            -17,414.26
+Ending balance as of 09/30/2026                                          17,536.63
+
+
+Date        Description                                        Amount  Running Bal.
+09/01/2026  Beginning balance as of 09/01/2026                            27,365.86
+09/01/2026  SAMPLE PAYER DES:UI Deposit ID: CO ID:NNNN PPD  900.00     28,265.86
+09/01/2026  Zelle payment to SAMPLE VENDOR for "fee"; Conf# ab1  -92.00     28,173.86
+09/01/2026  SAMPLE MTG DES:AUTO PAY ID:NNNN WEB               -3,408.81     24,765.05
+09/30/2026  SAMPLE REFUND CREDIT                                  25.00     24,790.05
+"""
+
+
+class TestBoaCheckingTxt(unittest.TestCase):
+    """The space-aligned .txt variant of the BOA checking export.
+
+    It must land under the same source id as the CSV variant, because
+    sources.toml and the missing-source gate identify an institution, not a
+    file format. A second source id would make a month look short.
+    """
+
+    def parse(self, body: str = BOA_CHECKING_TXT):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stmt-boa.txt"
+            path.write_text(body, encoding="utf-8")
+            return parser_for(path).parse(path)
+
+    def test_claims_the_file_as_boa_checking(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stmt-boa.txt"
+            path.write_text(BOA_CHECKING_TXT, encoding="utf-8")
+            self.assertEqual(parser_for(path).source, "boa_checking")
+
+    def test_reads_only_transaction_rows(self):
+        """Summary block, header and the opening-balance row are artefacts.
+
+        The opening-balance row is the subtle one: it carries a date and a
+        running balance but no amount, so a parser keying off "has a date"
+        would invent a transaction worth the whole account balance.
+        """
+        self.assertEqual(len(self.parse()), 4)
+
+    def test_debits_negative_credits_positive(self):
+        amounts = [t.amount for t in self.parse()]
+        self.assertEqual(
+            amounts,
+            [
+                Decimal("900.00"),
+                Decimal("-92.00"),
+                Decimal("-3408.81"),
+                Decimal("25.00"),
+            ],
+        )
+
+    def test_description_keeps_internal_single_spaces(self):
+        """Descriptions are split on runs of 2+ spaces, not on any space."""
+        self.assertEqual(
+            self.parse()[1].description,
+            'Zelle payment to SAMPLE VENDOR for "fee"; Conf# ab1',
+        )
+
+    def test_dates_parsed(self):
+        self.assertEqual(self.parse()[0].txn_date, date(2026, 9, 1))
+        self.assertEqual(self.parse()[3].txn_date, date(2026, 9, 30))
+
+    def test_csv_variant_still_claimed_by_the_csv_parser(self):
+        """Both variants register the same source id, so this pins down that
+        the txt parser has not started swallowing CSV files, which would read
+        each comma-separated line as one unsplit field."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stmt-boa.csv"
+            path.write_text(BOA_CHECKING, encoding="utf-8")
+            txns = parser_for(path).parse(path)
+            self.assertEqual([t.amount for t in txns][0], Decimal("-150.00"))
