@@ -150,7 +150,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { liabilityAccountAPI, liabilityRecordAPI } from '@/api/liability'
 import { useFamilyStore } from '@/stores/family'
-import { getExchangeRate } from '@/utils/exchangeRate'
+import { getExchangeRate, loadExchangeRates } from '@/utils/exchangeRate'
 import { getTodayDate } from '@/lib/utils'
 import Calculator from '@/components/Calculator.vue'
 
@@ -438,7 +438,6 @@ const loadPreviousValues = async () => {
             amount: response.data.amount || 0,
             recordDate: response.data.recordDate,
             currency: response.data.currency,
-            exchangeRate: response.data.exchangeRate,
             hasExactRecord: response.data.hasExactRecord || false
           }
         }
@@ -530,11 +529,12 @@ const saveAll = async (overwriteExisting = false) => {
       // 添加到批量更新列表 (允许余额为0)
       if (balance !== null && balance !== undefined && !isNaN(balance)) {
         const currency = account.currency || 'USD'
-        const exchangeRate = getExchangeRate(currency)
+        // exchangeRate is not sent: liability_records has no rate column, and no
+        // service reads BatchRecordUpdateDTO.exchangeRate -- it was discarded.
+        // Conversion happens on the read side against exchange_rates.
         batchData.accounts.push({
           accountId: account.id,
           amount: balance,
-          exchangeRate: exchangeRate,
           currency: currency
         })
       }
@@ -585,6 +585,10 @@ watch(selectedFamilyId, (newId) => {
 
 // 初始化
 onMounted(async () => {
+  // See the matching note in assets/BatchUpdate.vue: live rates first, and it
+  // does not block account loading.
+  loadExchangeRates()
+
   if (selectedFamilyId.value) {
     await loadAccounts()
   }

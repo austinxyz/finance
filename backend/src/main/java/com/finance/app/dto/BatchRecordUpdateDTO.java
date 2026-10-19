@@ -24,7 +24,6 @@ public class BatchRecordUpdateDTO {
         private BigDecimal amount;           // 金额（原币种）
         private BigDecimal quantity;         // 数量
         private BigDecimal unitPrice;        // 单价
-        private BigDecimal exchangeRate;     // 汇率
         private String currency;             // 币种
     }
 }

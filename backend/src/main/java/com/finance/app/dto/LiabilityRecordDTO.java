@@ -17,7 +17,6 @@ public class LiabilityRecordDTO {
     private LocalDate recordDate;
     private BigDecimal outstandingBalance;
     private String currency;
-    private BigDecimal exchangeRate;
     private BigDecimal balanceInBaseCurrency;
     private BigDecimal paymentAmount;
     private BigDecimal principalPayment;

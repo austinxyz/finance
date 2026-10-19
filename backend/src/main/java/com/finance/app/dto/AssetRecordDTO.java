@@ -19,7 +19,6 @@ public class AssetRecordDTO {
     private BigDecimal quantity;
     private BigDecimal unitPrice;
     private String currency;
-    private BigDecimal exchangeRate;
     private BigDecimal amountInBaseCurrency;
     private String notes;
     private String attachmentUrl;

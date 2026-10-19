@@ -153,7 +153,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { assetAccountAPI, assetRecordAPI } from '@/api/asset'
 import { useFamilyStore } from '@/stores/family'
-import { getExchangeRate } from '@/utils/exchangeRate'
+import { getExchangeRate, loadExchangeRates } from '@/utils/exchangeRate'
 import { getTodayDate } from '@/lib/utils'
 import Calculator from '@/components/Calculator.vue'
 
@@ -562,14 +562,13 @@ const saveAll = async (overwriteExisting = false) => {
 
       // 添加到批量更新列表 (允许金额为0)
       if (amount !== null && amount !== undefined && !isNaN(amount)) {
-        const currency = account.currency || 'USD'
-        const exchangeRate = getExchangeRate(currency)
-
+        // 不发 exchangeRate：asset_records 没有汇率列，后端也没有任何
+        // service 读 BatchRecordUpdateDTO.exchangeRate —— 发了就被丢弃。
+        // 折算一律在读取侧按 exchange_rates 当期汇率进行。
         batchData.accounts.push({
           accountId: account.id,
           amount: amount,
-          exchangeRate: exchangeRate,
-          currency: currency
+          currency: account.currency || 'USD'
         })
       }
     })
@@ -620,6 +619,10 @@ watch(selectedFamilyId, (newId) => {
 })
 
 onMounted(async () => {
+  // 汇率先行：合计用的是 exchange_rates 里的实时汇率，拿不到才退回内置表。
+  // 不阻塞账户加载 —— getExchangeRate 读的是 ref，汇率到了合计会自己重算。
+  loadExchangeRates()
+
   // 如果家庭已加载，立即加载账户
   if (selectedFamilyId.value) {
     await loadAccounts()
