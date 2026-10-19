@@ -22,9 +22,43 @@ fi
 # Use the multiarch builder
 docker buildx use multiarch
 
-# Login to Docker Hub (will prompt for credentials if not logged in)
-echo "🔐 Logging in to Docker Hub..."
-docker login
+# Docker Hub auth.
+#
+# A bare `docker login` always prompts, so it aborts under `set -e` on any
+# non-TTY runner with "cannot perform an interactive login from a non-TTY
+# device" -- before a single image is built. Checking first means an already
+# authenticated machine builds straight through, and one that is not gets told
+# what to run instead of a wall of buildx output ending in a 401.
+echo "🔐 Checking Docker Hub auth..."
+DOCKER_CFG="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+HUB_URL="https://index.docker.io/v1/"
+
+hub_authenticated() {
+    [ -f "$DOCKER_CFG" ] || return 1
+    # Credentials live in one of two places. With a credential helper
+    # configured, config.json only names the helper and the secret is in the OS
+    # keychain; without one, config.json carries a base64 "auth" string itself.
+    # Checking only the first reports "not logged in" on a machine that is.
+    local store
+    store=$(sed -n 's/.*"credsStore"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$DOCKER_CFG" | head -1)
+    if [ -n "$store" ]; then
+        command -v "docker-credential-$store" > /dev/null 2>&1 || return 1
+        echo "$HUB_URL" | "docker-credential-$store" get > /dev/null 2>&1
+        return $?
+    fi
+    grep -q '"auth"[[:space:]]*:[[:space:]]*"[^"]\+"' "$DOCKER_CFG"
+}
+
+if hub_authenticated; then
+    echo "   already authenticated"
+elif [ -t 0 ]; then
+    docker login
+else
+    echo "Error: not logged in to Docker Hub, and stdin is not a terminal." >&2
+    echo "Run this first, then re-run the build:" >&2
+    echo "    docker login -u ${DOCKER_USERNAME}" >&2
+    exit 1
+fi
 
 # Build and push backend image
 echo ""
