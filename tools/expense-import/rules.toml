@@ -80,9 +80,37 @@ note = "存款利息"
 
 [[rule]]
 name = "investment-transfer"
-desc = '(?i)(betterment|stash capital|wealthfront|vanguard|fidelity|schwab).*(des:|transfer|ach)'
+desc = '(?i)(betterment|stash capital|wealthfront|vanguard|fidelity|schwab|interactive brok).*(des:|transfer|ach)'
 action = "TRANSFER"
 note = "转入投资账户，钱没花掉；净值变化由资产模块反映"
+
+# 电汇与纸质支票：银行描述里只有流水号/支票号，没有任何用途信息。
+# 两者都按划转处理 —— 金额通常是五位数，归错的代价比其他任何规则都大，
+# 而描述本身给不出判断依据。真属于消费的那笔应当单独加规则盖掉本条。
+
+[[rule]]
+name = "wire-in"
+desc = '(?i)^wire type:wire in'
+action = "TRANSFER"
+note = "电汇进账，自己账户间划转；描述不含用途"
+
+[[rule]]
+name = "paper-check"
+desc = '(?i)^check \d+$'
+action = "TRANSFER"
+note = "纸质支票，账单不记收款人。锚定行首与纯数字，避免吃掉名字带 check 的商户"
+
+[[rule]]
+name = "zju-alumni-dues-refund"
+desc = '(?i)zelle payment from .*chekiang univ alumni'
+action = "TRANSFER"
+note = "校友会退款。付出去那笔是 TRANSFER，退回来的也必须是，否则当月凭空多出一笔钱"
+
+[[rule]]
+name = "zero-amount-notice"
+desc = '(?i)fee waiver'
+action = "IGNORE"
+note = "费用豁免通知，金额为 0，不构成收支"
 
 [[rule]]
 name = "unemployment-benefit"
@@ -182,9 +210,20 @@ desc = '(?i)(starbucks|peets|philz|chipotle|panera|subway|mcdonald|in-?n-?out|fi
 action = "EXPENSE"
 category = 67
 
+# 必须排在下面那条餐馆规则之前：它的关键词含 evergreen，
+# 会把 EVERGREEN VALLEY HIGH SCH 的学费吃成餐饮（10 月 -280.80 实际中招）。
+# 学校不是餐馆 —— 具体规则在前。
+
+[[rule]]
+name = "school-tuition"
+desc = '(?i)(valley high sch|high school)'
+action = "EXPENSE"
+category = 82
+note = "学费/学校缴费"
+
 [[rule]]
 name = "local-restaurants"
-desc = '(?i)(feng hotpot|noodle talk|cheung hing|chuan hai|mala mala|taiwan porridge|paris baguette|evergreen)'
+desc = '(?i)(feng hotpot|noodle talk|cheung hing|chuan hai|mala mala|taiwan porridge|paris baguette)'
 action = "EXPENSE"
 category = 67
 note = "本地餐馆"
@@ -206,7 +245,7 @@ note = "Costco 门店采购按食品算（一次几百很正常）"
 
 [[rule]]
 name = "local-restaurants"
-desc = '(?i)(gochi japanese|pho mama|dh noodles|china mama|themelt|cocolini)'
+desc = '(?i)(gochi japanese|pho mama|dh noodles|china mama|themelt|cocolini|pearl bay|zhang fei hotpot|cloudland rice noodle|bun bun chinese|jade xiang yue|shanghai no\. one|hungrypanda|jingege|general pot|85c bakery|chicha san chen)'
 action = "EXPENSE"
 category = 67
 note = "常去的餐馆"
@@ -277,7 +316,7 @@ note = "小额个人还款默认按 AA 饭钱冲抵饮食。同额同日常成�
 
 [[rule]]
 name = "gas-station"
-desc = '(?i)(chevron|shell oil|shell service|exxon|mobil|arco|valero|76 ?station|costco gas|speedway)'
+desc = '(?i)(chevron|shell oil|shell service|exxon|mobil(?!e)|arco|valero|76 ?station|costco gas|speedway|^76 ?-|satnam petroleum|^evergreen$)'
 action = "EXPENSE"
 category = 69
 note = "加油"
@@ -377,7 +416,7 @@ note = "门诊"
 
 [[rule]]
 name = "kaiser-short-code"
-desc = '(?i)^kp ncal'
+desc = '(?i)^kp (ncal|rx)'
 action = "EXPENSE"
 category = 97
 note = "Kaiser 刷卡描述只写 KP NCAL，不含 kaiser 字样"
@@ -409,6 +448,20 @@ desc = '(?i)render\.com'
 action = "EXPENSE"
 category = 95
 note = "服务器托管，按经营开支"
+
+[[rule]]
+name = "permit-fee"
+desc = '(?i)the permit store'
+action = "EXPENSE"
+category = 69
+note = "车辆/通行证相关规费"
+
+[[rule]]
+name = "school-store"
+desc = '(?i)school store'
+action = "EXPENSE"
+category = 65
+note = "学校商店小额代扣"
 
 [[rule]]
 name = "card-annual-fee"
@@ -469,7 +522,7 @@ note = "假设为生活用品；处方药应改 97 门诊"
 
 [[rule]]
 name = "venmo-meal"
-desc = '(?i)(hotpot|火锅|dinner|lunch|晚餐|午餐|饭|🍕|🍲|pizza|bbq|校长)'
+desc = '(?i)(hotpot|火锅|dinner|lunch|晚餐|午餐|饭|🍕|🍲|pizza|bbq|校长|food|brunch|^吃)'
 source_is = "venmo"
 action = "EXPENSE"
 category = 67

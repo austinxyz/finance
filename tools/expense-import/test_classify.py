@@ -375,3 +375,158 @@ class TestSeptemberMerchants(unittest.TestCase):
         result = self.one("Zelle payment to MINGWANG Conf# ab4", "-110.00")
         self.assertIs(result.action, Action.EXPENSE)
         self.assertEqual(result.minor_category_id, 69)
+
+
+class TestOctoberMerchants(unittest.TestCase):
+    """Rules added for 2026-10.
+
+    Descriptions carry merchant names and bank descriptors only. The two
+    five-figure rows are matched on their descriptors rather than amounts:
+    keying a $26,700 wire on its value would silently reclassify the next wire
+    that happens to be for something else.
+    """
+
+    def setUp(self) -> None:
+        from importer.report import Categories
+
+        here = Path(__file__).parent
+        cats = Categories.load(here / "categories.toml")
+        self.rules = load_rules(here / "rules.toml", valid_categories=cats.ids)
+
+    def one(self, desc: str, amount: str, raw_type: str = ""):
+        [result] = classify([txn(desc, amount, raw_type)], self.rules)
+        return result
+
+    def one_venmo(self, desc: str, amount: str):
+        """Venmo rows, because several rules are scoped with source_is."""
+        row = Txn(
+            source="venmo",
+            account="venmo",
+            txn_date=date(2026, 10, 5),
+            description=desc,
+            amount=Decimal(amount),
+            raw_type="Payment",
+        )
+        [result] = classify([row], self.rules)
+        return result
+
+    def test_wire_in_is_a_transfer_not_income(self) -> None:
+        """An inbound wire moves money between the user's own accounts. Booking
+        it as income would inflate the year by its full value, and the bank
+        descriptor carries no purpose to tell from."""
+        result = self.one("WIRE TYPE:WIRE IN DATE: 261019 TIME:0844 ET TRN:NNNN SEQ:NNNN", "26700.00")
+        self.assertIs(result.action, Action.TRANSFER)
+
+    def test_paper_check_is_a_transfer(self) -> None:
+        result = self.one("Check 146", "-10000.00")
+        self.assertIs(result.action, Action.TRANSFER)
+
+    def test_check_rule_does_not_swallow_merchants_named_check(self) -> None:
+        """`Check` must anchor to the bank's own "Check <number>" descriptor.
+        A loose match would capture merchants with the word in their name."""
+        result = self.one("CHECKERS DRIVE IN", "-18.40")
+        self.assertIsNot(result.action, Action.TRANSFER)
+
+    def test_brokerage_transfer_covers_interactive_brokers(self) -> None:
+        """investment-transfer already listed six brokers; IBKR was missing, so
+        a $5,000 funding showed up as unclassified rather than as a transfer."""
+        result = self.one(
+            "INTERACTIVE BROK DES:ACH TRANSF ID:REQ :NNNN INDN:SAMPLE CO ID:NNNN WEB", "-5000.00"
+        )
+        self.assertIs(result.action, Action.TRANSFER)
+
+    def test_alumni_refund_mirrors_the_outbound_dues(self) -> None:
+        """Dues paid to the association are a TRANSFER, so a refund of them has
+        to be one too. Booking the refund as anything else would leave the
+        month richer by the refund with no matching expense."""
+        result = self.one(
+            'Zelle payment from NATIONAL CHEKIANG UNIV ALUMNI ASSOC NA for "Refund from NCUAA 2026"',
+            "120.00",
+        )
+        self.assertIs(result.action, Action.TRANSFER)
+
+    def test_fee_waiver_of_zero_is_ignored(self) -> None:
+        result = self.one("BofA Rewards-Wire Fee Waiver of $15", "0.00")
+        self.assertIs(result.action, Action.IGNORE)
+
+    def test_october_restaurants(self) -> None:
+        for desc in (
+            "PEARL BAY RESTAURANT",
+            "UEP*ZHANG FEI HOTPOT",
+            "SQ *CLOUDLAND RICE NOODLE",
+            "BUN BUN CHINESE FOOD",
+            "JADE XIANG YUE",
+            "SHANGHAI NO. ONE",
+            "HUNGRYPANDA US INC.",
+            "JINGEGE YAOYAO",
+            "GENERAL POT",
+            "85C BAKERY CAFE USA",
+            "SNACK* CHICHA SAN CHEN",
+        ):
+            with self.subTest(desc=desc):
+                self.assertEqual(self.one(desc, "-100.00").minor_category_id, 67)
+
+    def test_gas_station_with_number_prefix(self) -> None:
+        """The gas rule matched `76 ?station`, which misses a 76 franchisee
+        trading under its own name."""
+        self.assertEqual(self.one("76 - SATNAM PETROLEUM", "-63.87").minor_category_id, 69)
+
+    def test_kaiser_pharmacy_code(self) -> None:
+        """Another Kaiser descriptor: KP RX rather than KP NCAL."""
+        self.assertEqual(self.one("KP RX CPP 256", "-20.00").minor_category_id, 97)
+
+    def test_permit_and_school_store(self) -> None:
+        self.assertEqual(self.one("THE PERMIT STORE", "-3.00").minor_category_id, 69)
+        self.assertEqual(self.one("Gray Step School Store", "-0.95").minor_category_id, 65)
+
+    def test_mobil_does_not_match_mobile_payment(self) -> None:
+        """`mobil` in the gas pattern was unanchored, so Venmo's "Mobile
+        Payment" descriptor read as a fuel purchase.
+
+        Two inbound Venmo payments landed in 行/日常交通 as negative spend and
+        netted the month's transport down from $66.87 to $1.37. The category
+        did not look empty or broken -- just small.
+        """
+        result = self.one_venmo("Shihe Cao Mobile Payment", "24.00")
+        self.assertNotEqual(result.minor_category_id, 69)
+
+    def test_real_mobil_station_still_matches(self) -> None:
+        self.assertEqual(self.one("MOBIL GAS STATION #123", "-52.10").minor_category_id, 69)
+        self.assertEqual(self.one("EXXONMOBIL 4771", "-48.00").minor_category_id, 69)
+
+    def test_tmobile_still_reaches_the_utility_rule(self) -> None:
+        """T-Mobile must stay a phone bill. It is matched by an earlier rule,
+        so this guards the ordering rather than the gas pattern."""
+        self.assertEqual(self.one("T-MOBILE PAYMENT", "-90.00").minor_category_id, 68)
+
+    def test_bare_food_note_on_venmo_is_a_meal(self) -> None:
+        """venmo-small-assumed-meal caps at 100, and venmo-meal's keyword list
+        had no plain "food", so a $128.50 repayment noted "Food" fell through."""
+        result = self.one_venmo("Food", "128.50")
+        self.assertIs(result.action, Action.EXPENSE)
+        self.assertEqual(result.minor_category_id, 67)
+
+    def test_high_school_charge_is_tuition_not_dining(self) -> None:
+        """`evergreen` sits in the restaurant keyword list, so a $280.80 charge
+        from Evergreen Valley High School was filed as dining. A school is not
+        a restaurant, and the specific rule has to precede the keyword."""
+        result = self.one("EVERGREEN VALLEY HIGH SCH", "-280.80")
+        self.assertEqual(result.minor_category_id, 82)
+
+    def test_school_store_still_goes_to_childcare(self) -> None:
+        """The two school rules must not collide: a store charge stays 65."""
+        self.assertEqual(self.one("Gray Step School Store", "-0.95").minor_category_id, 65)
+
+    def test_evergreen_alone_is_a_gas_station(self) -> None:
+        """Chase's own merchant category for this row is Gas. The restaurant
+        keyword list had `evergreen`, which claimed it first; the keyword is
+        gone now, so nothing should pull a bare EVERGREEN into dining."""
+        result = self.one("EVERGREEN", "-67.22")
+        self.assertEqual(result.minor_category_id, 69)
+
+    def test_dropping_evergreen_leaves_the_other_restaurants_alone(self) -> None:
+        """Guard on the edit itself: the keyword was removed from a list of
+        eight, and a bad edit there would silently unclassify the rest."""
+        for desc in ("FENG HOTPOT", "NOODLE TALK", "CHEUNG HING", "PARIS BAGUETTE"):
+            with self.subTest(desc=desc):
+                self.assertEqual(self.one(desc, "-50.00").minor_category_id, 67)
