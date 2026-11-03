@@ -191,6 +191,14 @@ family 1（Austin家）开着这个标志。**端点存在 ≠ 策略允许** �
 **后端错误信息读不到** → 失败响应把原因放在 `message` 字段，不是 `error`。
 只读 `error` 会把整个响应 dict 打出来，真正那行原因反而被埋掉。
 
+**某个分析图表整块消失（不是空数据提示，是整块不见）** → 大多是
+`currency` 的 `"All"` 没被服务端处理。页面默认币种是 `All`，而
+`annual_expense_summary.currency` 只存具体币种（`USD`/`CNY`）。服务端若写
+`filter(s -> currency.equals(s.getCurrency()))`，`All` 一条都匹配不上 → 返回 `[]`
+→ 前端 `v-if="xxx.length > 0"` 把整块藏掉。正确做法是像
+`getAnnualExpenseTrend` 那样**折算后相加**，而不是等值过滤。
+改默认币种前，先确认每个下游接口都有 `All` 分支。
+
 **登录 401 但密码没错** → 应用账号（`users.username`，如 `AustinXu`）
 与数据库账号（`backend/.env` 的 `DB_USER`，如 `austinxu`）是两回事，大小写也可能不同。
 

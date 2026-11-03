@@ -691,14 +691,19 @@ public class ExpenseAnalysisService {
         // 1. 获取所有大类
         List<ExpenseCategoryMajor> majorCategories = majorCategoryRepository.findAll();
 
-        // 2. 获取年度汇总数据（大类级别），只获取指定货币的数据
+        // 2. 获取年度汇总数据（大类级别）
         List<AnnualExpenseSummary> allSummaries = annualExpenseSummaryRepository
                 .findByFamilyIdAndMajorCategoryIdNot(familyId, 0L); // 排除总计记录
 
-        // 过滤出指定货币的记录
-        allSummaries = allSummaries.stream()
-                .filter(s -> currency.equals(s.getCurrency()))
-                .collect(Collectors.toList());
+        // "All" 表示所有币种折算为 USD 后合计；具体币种则只统计该币种的记录。
+        // 过去这里对 "All" 也做等值过滤，结果一条都匹配不上，整条曲线在页面上消失。
+        final boolean convertAll = "All".equalsIgnoreCase(currency);
+
+        if (!convertAll) {
+            allSummaries = allSummaries.stream()
+                    .filter(s -> currency.equals(s.getCurrency()))
+                    .collect(Collectors.toList());
+        }
 
         if (allSummaries.isEmpty()) {
             return new ArrayList<>();
@@ -724,6 +729,8 @@ public class ExpenseAnalysisService {
 
         // 5. 构建结果列表
         List<Map<String, Object>> result = new ArrayList<>();
+        // 汇率按年缓存，避免每个大类重复查一遍
+        Map<Integer, Map<String, BigDecimal>> ratesByYear = new HashMap<>();
 
         for (ExpenseCategoryMajor major : majorCategories) {
             List<AnnualExpenseSummary> categorySummaries = summariesByCategory.get(major.getId());
@@ -734,21 +741,34 @@ public class ExpenseAnalysisService {
             // 按年份排序（从旧到新）
             categorySummaries.sort(Comparator.comparing(AnnualExpenseSummary::getSummaryYear));
 
-            // 构建年度数据列表（按年份去重，只保留每年第一条记录）
-            Map<Integer, AnnualExpenseSummary> yearToSummaryMap = new LinkedHashMap<>();
+            // 按年份汇总。单币种下每年只有一条记录，合计等于那条记录；
+            // "All" 下每年每币种一条，必须折算后相加，否则会丢掉人民币那部分。
+            Map<Integer, BigDecimal> baseByYear = new LinkedHashMap<>();
+            Map<Integer, BigDecimal> actualByYear = new LinkedHashMap<>();
             for (AnnualExpenseSummary summary : categorySummaries) {
                 Integer year = summary.getSummaryYear();
-                if (!yearToSummaryMap.containsKey(year)) {
-                    yearToSummaryMap.put(year, summary);
+                BigDecimal base = summary.getBaseExpenseAmount() != null
+                        ? summary.getBaseExpenseAmount() : BigDecimal.ZERO;
+                BigDecimal actual = summary.getActualExpenseAmount() != null
+                        ? summary.getActualExpenseAmount() : BigDecimal.ZERO;
+
+                if (convertAll) {
+                    Map<String, BigDecimal> rates = ratesByYear
+                            .computeIfAbsent(year, this::loadExchangeRates);
+                    base = convertToUSD(base, summary.getCurrency(), rates);
+                    actual = convertToUSD(actual, summary.getCurrency(), rates);
                 }
+
+                baseByYear.merge(year, base, BigDecimal::add);
+                actualByYear.merge(year, actual, BigDecimal::add);
             }
 
             List<Map<String, Object>> yearlyData = new ArrayList<>();
-            for (Map.Entry<Integer, AnnualExpenseSummary> entry : yearToSummaryMap.entrySet()) {
+            for (Map.Entry<Integer, BigDecimal> entry : baseByYear.entrySet()) {
                 Map<String, Object> yearData = new HashMap<>();
                 yearData.put("year", entry.getKey());
-                yearData.put("baseExpense", entry.getValue().getBaseExpenseAmount());
-                yearData.put("actualExpense", entry.getValue().getActualExpenseAmount());
+                yearData.put("baseExpense", entry.getValue());
+                yearData.put("actualExpense", actualByYear.get(entry.getKey()));
                 yearlyData.add(yearData);
             }
 
@@ -758,7 +778,8 @@ public class ExpenseAnalysisService {
             categoryData.put("majorCategoryName", major.getName());
             categoryData.put("majorCategoryIcon", major.getIcon());
             categoryData.put("majorCategoryCode", major.getCode());
-            categoryData.put("currency", currency);
+            // "All" 的金额已折算为 USD，报回 "All" 会让前端拿不到可用的货币符号
+            categoryData.put("currency", convertAll ? "USD" : currency);
             categoryData.put("yearlyData", yearlyData);
 
             result.add(categoryData);
