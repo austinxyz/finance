@@ -72,14 +72,16 @@ Sections (Goals / Non-Goals / Constraints / Success Criteria / User Stories / Op
 
 ---
 
-## Phase 3 — Brainstorming review (REVIEWED status)
+## Phase 3 — Requirements review (REVIEWED status)
 
-Invoke `superpowers:brainstorming` with the draft as input. Run its spec self-review checklist:
+Run this review checklist directly against the draft (do NOT invoke `superpowers:brainstorming` here — since Superpowers 7.0 that skill runs its own full design flow, which duplicates and conflicts with this requirements flow; its old "spec self-review checklist" no longer exists):
 
 1. **Placeholder scan:** Any TBD / TODO / "..." / "fill in" remaining? Fix or escalate to the user.
 2. **Internal consistency:** Do sections contradict each other? Does the architecture in (implicit) thinking match the requirements?
 3. **Scope check:** Is this focused enough for a single OpenSpec change, or does it need decomposition? If it needs splitting, propose 2-3 sub-changes and ask which to pursue first.
 4. **Ambiguity check:** Could any requirement be interpreted two ways? Pick one with the user, make it explicit.
+
+**Architectural tier only — builder check** (adopted from Superpowers 7.0 brainstorming): dispatch a fresh-context subagent with the draft requirements and this question: "You are a talented builder who must plan implementation from this document alone, without access to the authoring conversation. List every question you cannot answer from the document." Fold real gaps back into the draft. Spike/bounded tiers skip this.
 
 After all gaps are resolved, change frontmatter `Status: DRAFT` → `Status: REVIEWED`. The propose phase will refuse to start if it sees `DRAFT`.
 
@@ -99,7 +101,7 @@ If `yes`:
 Selected via awesome-design-md: `<style-id>` (see docs/design/<style-id>.md).
 ```
 
-**Visual mocking** — re-invoke `superpowers:brainstorming` (or continue the existing brainstorming session from Phase 3) and explicitly request its Visual Companion mode (the brainstorming skill includes an offer-and-consent step for Visual Companion — accept it; subsequent visual questions are answered in the browser). The companion renders mocks in the browser; iterate with the user until the layouts and tokens are nailed down. Save the final HTML to:
+**Visual mocking** — invoke `superpowers:brainstorming` ONLY for its Visual Companion capability (state up front that requirements are already written and reviewed; you need mockup iteration, not the design flow). The skill includes an offer-and-consent step for the Visual Companion — accept it; subsequent visual questions are answered in the browser. The companion renders mocks in the browser; iterate with the user until the layouts and tokens are nailed down. Save the final HTML to:
 
 ```
 docs/superpowers/specs/mocks/<date>-<topic>-mocks.html
