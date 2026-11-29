@@ -123,5 +123,64 @@ export const expenseAnalysisAPI = {
     return request.get('/expenses/analysis/annual/summary-table', {
       params: { familyId, limit }
     })
+  },
+
+  // 月度多序列趋势。所有选中的线一次返回 —— 切换显隐不该重新请求。
+  // series 形如 'TOTAL,FIXED_DAILY,LARGE_IRREGULAR,major:20,minor:84'
+  getMonthlySeries({ familyId, year, startPeriod, endPeriod, currency = 'All', series }) {
+    return request.get('/expenses/analysis/monthly-series', {
+      params: { familyId, year, startPeriod, endPeriod, currency, series }
+    })
+  }
+}
+
+/**
+ * 支出明细。
+ *
+ * 与 expenseAPI 的聚合接口并存：聚合是「某月某小类一个数字」，
+ * 明细是构成那个数字的每一笔。有明细的期间，聚合由明细算出来。
+ */
+export const expenseDetailAPI = {
+  // 分页查询。不传 period 时服务端默认当月 —— 明细表远大于其他表，
+  // 无界查询就是一次全表扫描。要跨期间得显式 allPeriods=true。
+  search(params) {
+    return request.get('/expenses/details', { params })
+  },
+
+  // 期间三态：NEVER_IMPORTED / HAS_DETAIL / IMPORTED_EMPTY。
+  // 「从未导入」和「被删空」的笔数都是 0，含义却相反。
+  getPeriodStatus(period, familyId) {
+    return request.get('/expenses/details/period-status', {
+      params: { period, familyId }
+    })
+  },
+
+  // 手工新增一笔（人民币、现金等无 CSV 来源的开支）
+  create(detail, familyId) {
+    return request.post('/expenses/details', detail, { params: { familyId } })
+  },
+
+  // 修改一笔。服务端会打上「手工改动」标记，重跑导入将跳过它。
+  update(id, detail, familyId) {
+    return request.put(`/expenses/details/${id}`, detail, { params: { familyId } })
+  },
+
+  remove(id, familyId) {
+    return request.delete(`/expenses/details/${id}`, { params: { familyId } })
+  },
+
+  // 重建会丢弃哪些手工改动。调用方必须先把这份清单给用户看过 ——
+  // 服务端要求回显这个笔数才肯执行重建。
+  getRebuildPreview(period, familyId) {
+    return request.get('/expenses/details/rebuild-preview', {
+      params: { period, familyId }
+    })
+  },
+
+  // 强制重建。两道确认：期间逐字回显 + 将丢弃的手工改动笔数。
+  rebuild({ familyId, expensePeriod, confirmedPeriod, acknowledgedManualEditCount }) {
+    return request.post('/expenses/details/rebuild', {
+      familyId, expensePeriod, confirmedPeriod, acknowledgedManualEditCount
+    })
   }
 }

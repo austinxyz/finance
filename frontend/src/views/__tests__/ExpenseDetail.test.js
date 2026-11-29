@@ -1,0 +1,441 @@
+import { mount, flushPromises } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.mock('../../api/expense', () => ({
+  expenseDetailAPI: {
+    search: vi.fn(),
+    getPeriodStatus: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
+    getRebuildPreview: vi.fn(),
+    rebuild: vi.fn()
+  },
+  expenseCategoryAPI: { getAll: vi.fn() }
+}))
+
+vi.mock('../../api/family', () => ({
+  familyAPI: { getDefault: vi.fn() }
+}))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: {} }),
+  useRouter: () => ({ push: vi.fn() })
+}))
+
+import ExpenseDetail from '../analysis/ExpenseDetail.vue'
+import { expenseDetailAPI, expenseCategoryAPI } from '../../api/expense'
+import { familyAPI } from '../../api/family'
+
+// Axios 拦截器已拆一层：组件拿到的就是 { success, data }
+const ok = (data) => ({ success: true, data })
+
+function rows(...overrides) {
+  return overrides.map((o, i) => ({
+    id: o.id ?? i + 1,
+    txnDate: '2026-11-03',
+    expensePeriod: '2026-11',
+    minorCategoryId: 67,
+    amount: '84.12',
+    currency: 'USD',
+    source: 'chase_checking',
+    account: 'ChaseXXXX',
+    description: 'SAMPLE GROCERY #1182',
+    sourceHash: 'h1',
+    occurrence: 1,
+    manuallyEdited: false,
+    ...o
+  }))
+}
+
+async function mountPage({ status = 'HAS_DETAIL', content = rows({}) } = {}) {
+  familyAPI.getDefault.mockResolvedValue(ok({ id: 1, name: 'Austin家' }))
+  expenseCategoryAPI.getAll.mockResolvedValue(ok([]))
+  expenseDetailAPI.getPeriodStatus.mockResolvedValue(
+    ok({ period: '2026-11', status, drillable: status === 'HAS_DETAIL' })
+  )
+  expenseDetailAPI.search.mockResolvedValue(
+    ok({ content, totalElements: content.length, totalPages: 1, page: 0, size: 50 })
+  )
+
+  const wrapper = mount(ExpenseDetail, { global: { plugins: [createPinia()] } })
+  await flushPromises()
+  return wrapper
+}
+
+describe('ExpenseDetail', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  describe('期间三态', () => {
+    it('有明细时显示可钻取，并带 primary token', async () => {
+      const wrapper = await mountPage({ status: 'HAS_DETAIL' })
+      const badge = wrapper.find('[data-testid="period-status"]')
+
+      expect(badge.text()).toContain('有明细')
+      expect(badge.text()).toContain('可钻取')
+      expect(badge.classes().join(' ')).toMatch(/bg-primary/)
+    })
+
+    it('从未导入时说「无明细 · 聚合为手工值」，不说「0 笔」', async () => {
+      // 「从未导入」与「被删空」的笔数都是 0，含义却相反 ——
+      // 前者的数字是用户手输的，后者该是零。页面必须把两者说清楚。
+      const wrapper = await mountPage({ status: 'NEVER_IMPORTED', content: [] })
+      const badge = wrapper.find('[data-testid="period-status"]')
+
+      expect(badge.text()).toContain('无明细')
+      expect(badge.text()).toContain('手工值')
+      expect(badge.text()).not.toContain('0 笔')
+    })
+
+    it('曾导入但被删空时显示「有明细 · 当前 0 笔」', async () => {
+      const wrapper = await mountPage({ status: 'IMPORTED_EMPTY', content: [] })
+      expect(wrapper.find('[data-testid="period-status"]').text()).toContain('当前 0 笔')
+    })
+
+    it('不可钻取的期间不显示手工新增入口', async () => {
+      // 往未接管的期间加明细会被服务端拒绝，不该把按钮摆在那里
+      const wrapper = await mountPage({ status: 'NEVER_IMPORTED', content: [] })
+      expect(wrapper.find('[data-testid="add-detail"]').exists()).toBe(false)
+    })
+  })
+
+  describe('明细行', () => {
+    it('手工改动的笔带「重导跳过」标记', async () => {
+      const wrapper = await mountPage({
+        content: rows({ manuallyEdited: true, description: 'SAMPLE VALLEY HIGH SCH' })
+      })
+      expect(wrapper.find('[data-testid="badge-edited"]').text()).toContain('重导跳过')
+    })
+
+    it('纯手工笔带「重导不触碰」标记', async () => {
+      const wrapper = await mountPage({
+        content: rows({ sourceHash: null, source: 'MANUAL', manuallyEdited: true })
+      })
+      expect(wrapper.find('[data-testid="badge-manual"]').text()).toContain('重导不触碰')
+    })
+
+    it('退款以负号显示，不被当成支出', async () => {
+      const wrapper = await mountPage({
+        content: rows({ amount: '-32.50', description: 'SAMPLE RETAIL — REFUND' })
+      })
+      expect(wrapper.find('[data-testid="row-amount-1"]').text()).toMatch(/-|−/)
+    })
+
+    it('金额带货币符号，不显示裸数字', async () => {
+      const wrapper = await mountPage({ content: rows({ currency: 'CNY', amount: '2000.00' }) })
+      expect(wrapper.find('[data-testid="row-amount-1"]').text()).toContain('¥')
+    })
+  })
+
+  describe('筛选', () => {
+    it('改筛选条件会带着它重新查询', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.search.mockClear()
+
+      await wrapper.find('[data-testid="filter-keyword"]').setValue('CAFE')
+      await wrapper.find('[data-testid="filter-apply"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.search).toHaveBeenCalledWith(
+        expect.objectContaining({ keyword: 'CAFE' })
+      )
+    })
+  })
+
+  describe('强制重建', () => {
+    it('未完成确认前不得发起重建', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ period: '2026-11', manualEditCount: 1, losses: [{ id: 2, description: 'CHECK 146' }] })
+      )
+
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.rebuild).not.toHaveBeenCalled()
+    })
+
+    it('重建弹窗必须先列出将丢弃的手工改动', async () => {
+      // 不可撤销，而手工改动正是用户花心思做出的判断
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ period: '2026-11', manualEditCount: 1, losses: [{ id: 2, description: 'CHECK 146' }] })
+      )
+
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+
+      const dialog = wrapper.find('[data-testid="rebuild-dialog"]')
+      expect(dialog.text()).toContain('CHECK 146')
+      expect(dialog.text()).toContain('永久丢失')
+    })
+
+    it('期间回显不一致时说明原因，而不是把按钮灰掉不解释', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ period: '2026-11', manualEditCount: 0, losses: [] })
+      )
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-10')
+      await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="rebuild-error"]').text()).toContain('2026-11')
+      expect(expenseDetailAPI.rebuild).not.toHaveBeenCalled()
+    })
+
+    it('回显不符时即便触发点击也不得发起重建', async () => {
+      // disabled 属性只是装饰 —— 它拦不住程序化触发，也拦不住浏览器扩展。
+      // 真正的闸门必须在处理函数里。
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ period: '2026-11', manualEditCount: 0, losses: [] })
+      )
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-10')
+      await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.rebuild).not.toHaveBeenCalled()
+    })
+
+    it('回显正确后重建会带上服务端给的手工改动笔数', async () => {
+      // 那个数只能从预览拿到，服务端据此确认调用方看过清单
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ period: '2026-11', manualEditCount: 3, losses: [] })
+      )
+      expenseDetailAPI.rebuild.mockResolvedValue(ok({ deleted: 10 }))
+
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-11')
+      await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.rebuild).toHaveBeenCalledWith(
+        expect.objectContaining({ acknowledgedManualEditCount: 3, confirmedPeriod: '2026-11' })
+      )
+    })
+  })
+
+  describe('编辑与手工新增', () => {
+    it('编辑弹窗说清改金额的后果', async () => {
+      // 改了金额这笔就会长期与银行 CSV 不符，而且系统不会再提醒 ——
+      // 这是用户要知道了才按的
+      const wrapper = await mountPage()
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await flushPromises()
+
+      const dialog = wrapper.find('[data-testid="edit-dialog"]')
+      expect(dialog.text()).toContain('手工改动')
+      expect(dialog.text()).toContain('改金额的后果')
+    })
+
+    it('保存修改会调用 update 并带上已改的分类', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.update.mockResolvedValue(ok({ id: 1 }))
+
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await wrapper.find('[data-testid="edit-minor"]').setValue(82)
+      await wrapper.find('[data-testid="edit-save"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.update).toHaveBeenCalledWith(
+        1, expect.objectContaining({ minorCategoryId: 82 }), 1
+      )
+    })
+
+    it('手工新增默认人民币 —— 这条路径存在就是为了没有 CSV 的开支', async () => {
+      const wrapper = await mountPage()
+      await wrapper.find('[data-testid="add-detail"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="edit-currency"]').element.value).toBe('CNY')
+    })
+
+    it('手工新增会带上当前期间', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.create.mockResolvedValue(ok({ id: 9 }))
+
+      await wrapper.find('[data-testid="add-detail"]').trigger('click')
+      await wrapper.find('[data-testid="edit-amount"]').setValue('2000')
+      await wrapper.find('[data-testid="edit-save"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.create).toHaveBeenCalledWith(
+        expect.objectContaining({ expensePeriod: expect.any(String), currency: 'CNY' }), 1
+      )
+    })
+  })
+
+  describe('错误路径', () => {
+    it('查询失败时说明加载失败，不显示「没有明细」', async () => {
+      // 静默清空和「这个月真的没花钱」长得一模一样
+      familyAPI.getDefault.mockResolvedValue(ok({ id: 1 }))
+      expenseCategoryAPI.getAll.mockResolvedValue(ok([]))
+      expenseDetailAPI.getPeriodStatus.mockResolvedValue(
+        ok({ period: '2026-11', status: 'HAS_DETAIL', drillable: true })
+      )
+      expenseDetailAPI.search.mockRejectedValue(new Error('network'))
+
+      const wrapper = mount(ExpenseDetail, { global: { plugins: [createPinia()] } })
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="load-error"]').exists()).toBe(true)
+      expect(wrapper.text()).not.toContain('该筛选条件下没有明细')
+    })
+
+    it('预览失败时不得宣称「没有手工改动」', async () => {
+      // 这是一个不可撤销的删除确认 —— 在这里显示假零最危险
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockRejectedValue(new Error('boom'))
+
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+
+      const dialog = wrapper.find('[data-testid="rebuild-dialog"]')
+      expect(dialog.text()).not.toContain('没有手工改动')
+      expect(wrapper.find('[data-testid="rebuild-error"]').exists()).toBe(true)
+    })
+
+    it('预览失败后不得让用户确认重建', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockRejectedValue(new Error('boom'))
+
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-11')
+      await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.rebuild).not.toHaveBeenCalled()
+    })
+
+    it('改了期间之后旧的损失清单必须失效', async () => {
+      // 否则会带着上一个期间的笔数去重建这一个期间 ——
+      // 笔数碰巧相同时，服务端那道闸门也拦不住
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ period: '2026-11', manualEditCount: 3, losses: [] })
+      )
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+
+      await wrapper.find('[data-testid="filter-period"]').setValue('2026-10')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="rebuild-dialog"]').exists()).toBe(false)
+    })
+
+    it('重建被服务端拒绝时明说未执行', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ period: '2026-11', manualEditCount: 0, losses: [] })
+      )
+      expenseDetailAPI.rebuild.mockRejectedValue(new Error('rejected'))
+
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-11')
+      await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="rebuild-error"]').text()).toContain('未执行')
+    })
+
+    it('保存失败时明说这一笔没被改动', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.update.mockRejectedValue(new Error('boom'))
+
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await wrapper.find('[data-testid="edit-save"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="action-error"]').text()).toContain('没有被改动')
+    })
+  })
+
+  describe('跨币种与无明细期间', () => {
+    it('本页合计按币种分开，不把人民币加进美元', async () => {
+      const wrapper = await mountPage({
+        content: [
+          ...rows({ id: 1, amount: '100.00', currency: 'USD' }),
+          ...rows({ id: 2, amount: '2000.00', currency: 'CNY' })
+        ]
+      })
+      const total = wrapper.find('[data-testid="page-total"]').text()
+
+      expect(total).toContain('$')
+      expect(total).toContain('¥')
+      expect(total).not.toContain('2100')
+    })
+
+    it('无明细期间不摆一排 0 的统计', async () => {
+      // 一排 0 看着像「这个月没花钱」，真相是数字在聚合里
+      const wrapper = await mountPage({ status: 'NEVER_IMPORTED', content: [] })
+      expect(wrapper.find('[data-testid="stats"]').exists()).toBe(false)
+    })
+  })
+
+  describe('初始化失败', () => {
+    it('取不到家庭时说明原因，不显示「没有明细」', async () => {
+      familyAPI.getDefault.mockRejectedValue(new Error('boom'))
+      expenseCategoryAPI.getAll.mockResolvedValue(ok([]))
+
+      const wrapper = mount(ExpenseDetail, { global: { plugins: [createPinia()] } })
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="load-error"]').text()).toContain('家庭')
+      expect(expenseDetailAPI.search).not.toHaveBeenCalled()
+    })
+
+    it('分类取不到时降级显示，明细照常加载', async () => {
+      // 分类只影响名称，不该因此整页不可用
+      familyAPI.getDefault.mockResolvedValue(ok({ id: 1 }))
+      expenseCategoryAPI.getAll.mockRejectedValue(new Error('boom'))
+      expenseDetailAPI.getPeriodStatus.mockResolvedValue(
+        ok({ period: '2026-11', status: 'HAS_DETAIL', drillable: true })
+      )
+      expenseDetailAPI.search.mockResolvedValue(
+        ok({ content: rows({}), totalElements: 1, totalPages: 1, page: 0, size: 50 })
+      )
+
+      const wrapper = mount(ExpenseDetail, { global: { plugins: [createPinia()] } })
+      await flushPromises()
+
+      expect(expenseDetailAPI.search).toHaveBeenCalled()
+      expect(wrapper.find('[data-testid="load-error"]').exists()).toBe(false)
+    })
+
+    it('改筛选条件后回到第一页', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.search.mockClear()
+
+      await wrapper.find('[data-testid="filter-keyword"]').setValue('CAFE')
+      await wrapper.find('[data-testid="filter-apply"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.search).toHaveBeenCalledWith(
+        expect.objectContaining({ page: 0 })
+      )
+    })
+
+    it('换期间会重新查询，而不是留着上个期间的表', async () => {
+      const wrapper = await mountPage()
+      expenseDetailAPI.search.mockClear()
+
+      await wrapper.find('[data-testid="filter-period"]').setValue('2026-10')
+      await flushPromises()
+
+      expect(expenseDetailAPI.search).toHaveBeenCalledWith(
+        expect.objectContaining({ period: '2026-10' })
+      )
+    })
+  })
+})

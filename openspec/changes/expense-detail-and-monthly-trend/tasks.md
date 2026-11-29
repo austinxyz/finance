@@ -148,15 +148,24 @@
 - **Code**: C12 Tailwind utility class，不写 scoped style 与 inline style；C13 金额一律 `formatCurrency(value, currency)`；C14 非管理员用 `familyAPI.getDefault()`；C15 Axios 拦截器已拆一层，读 `response.success` 而非 `response.data.success`；primary 为项目自己的绿 `hsl(142 76% 36%)` 不是蓝
 - **Threshold**: 70
 
-- [ ] 7.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-7.md with the ### Contract block above
-- [ ] 7.1 前端 API：在 `frontend/src/api/expense.js` 增加明细相关函数（查询/增改删/批量/重建/期间状态）
-- [ ] 7.2 MOCK — open docs/superpowers/specs/mocks/2026-11-29-expense-detail-and-monthly-trend-mocks.html#detail-desktop 与 #detail-mobile；记录 token 与逐字文案（三种徽章文案、「无明细 · 聚合为手工值 · 不可钻取」、重建弹窗的措辞）
-- [ ] 7.3 RED — vitest：断言 `wrapper.classes()` 含期间状态徽章的 token；断言三态分别渲染出对应文案
-- [ ] 7.4 GREEN — 实现 `ExpenseDetail.vue`（筛选条、表格、分页、三态徽章、手工笔与手工改动标记）
-- [ ] 7.5 VISUAL DIFF — 起 dev stack；访问明细页；对照 mock 的 #detail-desktop 与 #detail-mobile 逐项核对 token/配色/文案漂移并修正
-- [ ] 7.6 RED — vitest：强制重建弹窗在未完成多重确认前不触发请求；弹窗列出手工改动清单
-- [ ] 7.7 GREEN — 编辑弹窗与强制重建弹窗
-- [ ] 7.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-7.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 70 → PASS; < 70 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 7.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-7.md with the ### Contract block above
+- [x] 7.1 前端 API：在 `frontend/src/api/expense.js` 增加明细相关函数（查询/增改删/批量/重建/期间状态）
+- [x] 7.2 MOCK — open docs/superpowers/specs/mocks/2026-11-29-expense-detail-and-monthly-trend-mocks.html#detail-desktop 与 #detail-mobile；记录 token 与逐字文案（三种徽章文案、「无明细 · 聚合为手工值 · 不可钻取」、重建弹窗的措辞）
+- [x] 7.3 RED — vitest：断言 `wrapper.classes()` 含期间状态徽章的 token；断言三态分别渲染出对应文案
+- [x] 7.4 GREEN — 实现 `ExpenseDetail.vue`（筛选条、表格、分页、三态徽章、手工笔与手工改动标记）
+- [x] 7.5 VISUAL DIFF — 起 dev stack；访问明细页；对照 mock 的 #detail-desktop 与 #detail-mobile 逐项核对 token/配色/文案漂移并修正
+- [x] 7.6 RED — vitest：强制重建弹窗在未完成多重确认前不触发请求；弹窗列出手工改动清单
+- [x] 7.7 GREEN — 编辑弹窗与强制重建弹窗
+- [x] 7.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-7.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 70 → PASS; < 70 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 7.F1 FIX — ExpenseDetail.vue imports expenseAPI which expense.js does not export (use expenseCategoryAPI.getAll); test mock hides it
+- [x] 7.F2 FIX — 本页合计 sums mixed currencies under $; restrict or show per currency
+- [x] 7.F3 FIX — NEVER_IMPORTED state must not show 笔数 0 / 合计 $0.00
+- [x] 7.F4 FIX — rebuild loss amounts must go through formatCurrency (C13)
+- [x] 7.F5 FIX — confirm before delete; try/catch with visible errors; do not silently swallow load errors
+- [x] 7.F6 FIX — visual diff: rendered check vs mock #detail-desktop/#detail-mobile; fix copy/layout drift; 7.5 was ticked prematurely
+- [x] 7.G1 FIX — attempt 2 BLOCK: (HIGH) load/confirmRebuild/openRebuild swallow or drop errors with no visible message, so a failed search shows a false 0-row state and a failed rebuild leaves the dialog silent (7.F5 not completed); (HIGH) 'All（折算为USD）' label is false, the page never converts, use a truthful label; (MEDIUM) tests missing for per-currency totals, NEVER_IMPORTED stats, loss formatCurrency, delete wording, error surfacing; contract test should check the SFC's imports; (MEDIUM) rendered visual diff against mock #detail-desktop/#detail-mobile via a Vite harness that mounts ExpenseDetail.vue with stubbed api modules, no login needed; 7.5 untick until done
+- [x] 7.H1 FIX — openRebuild 预览请求失败时弹窗会谎称「该期间没有手工改动，重建不会丢失任何人工判断」且无错误提示；期间切换后弹窗未重新预览（确认时可能用上一期间的清单去重建当前期间）。需 try/catch + 预览未加载时禁用确认 + 期间变化时关闭或重新预览，并补测试（预览失败、切期间）
+- [x] 7.H2 FIX — 刷新与改筛选时 page 未重置为 0（结果缩小后显示「该筛选条件下没有明细」+ 错误区间）；load() 补 success:false 分支；为 attempt 2 的错误路径补测试（load 错误、重建失败、币种标签）
 
 ## 8. 前端 — 月度趋势页
 

@@ -259,3 +259,98 @@
     - "6.G2 residue (MEDIUM, test) — add a two-month same-currency test with different rates to prove the memo key includes the period."
     - "6.G3 residue (LOW) — add major:<nonexistent> rejection test; add verifyNoInteractions(annualExpenseSummaryRepository) in TOTAL test; use the imported Predicate type or leave FQN with a note."
     - "6.G4 residue (LOW) — remove duplicate java.util.Optional import in ExchangeRateService; remove redundant same-package imports in ExpenseMonthlySeriesTest; decide whether a missing rate should map to 500."
+
+- group: 7 / attempt: 1 / status: BLOCK (no score) / reviewer: external skeptical evaluator, inline review of staged group 7 diff (superpowers:requesting-code-review applied directly against the checklist)
+  severity_review: "HIGH findings present, so BLOCK per step 1. Scoring withheld."
+  verified:
+    - "Runtime: cd frontend && npm test -> 5 files, 57 passed, 0 failed. ExpenseDetail.test.js 18 tests. 39 baseline + 18 new = 57, no regression."
+    - "Conventions clean: no <style>, no style=, no console.log, no familyAPI.getAll, no response.data.data / response.data.success. <script setup> Composition API. bg-primary resolves to hsl(var(--primary)) = 142 76% 36% (src/style.css). formatCurrency is a local copy per page (project has no shared helper), sign preserved."
+    - "Rebuild gate is in the handler: confirmRebuild returns when rebuild.typed !== filters.period. Test '回显不符时即便触发点击也不得发起重建' fails if that guard is removed (rebuild is called with confirmedPeriod 2026-10), so the gate is covered."
+    - "Refund sign survives formatting: formatCurrency keeps '-'. The row-amount test regex /-|−/ is loose but the path is real."
+    - "Visual diff (7.5) was ticked [x] without the rendered comparison the contract asks for. The token/string script does not cover layout or the drift listed below, so it is not an adequate substitute for this contract."
+  findings:
+    - "Code (HIGH, runtime, latent): ExpenseDetail.vue imports expenseAPI from ../../api/expense, but expense.js exports only expenseCategoryAPI, expenseRecordAPI, expenseAnalysisAPI, expenseDetailAPI. onMounted calls expenseAPI.getCategories(), which would be undefined, so load() never runs and the page renders empty. The page is not routed yet and vite build passes, so this is latent. The test passes only because vi.mock supplies expenseAPI. Correct call: expenseCategoryAPI.getAll()."
+    - "Money (HIGH): '本页合计' sums r.amount across mixed currencies and formats the total as USD. A CNY 2000 row counts as $2000. The mock shows 合计（折算 USD）."
+    - "Spec (HIGH): when status is NEVER_IMPORTED the 笔数 tile shows 0 and 本页合计 shows $0.00. The badge and hint are correct, but the stats still present 0 transactions and zero spend, which the spec forbids. The test only checks the badge text."
+    - "CLAUDE.md C13 (HIGH): rebuild loss rows render raw {{ loss.amount }} instead of formatCurrency(loss.amount, loss.currency)."
+    - "Code (MEDIUM): removeRow deletes with no confirmation. saveEdit and removeRow have no try/catch. load() catch sets details to [] with no message, which silently swallows errors."
+    - "Visual diff (MEDIUM): against the mock, the rebuild copy says 删除 where the mock says 丢弃. The mock's '2 笔纯手工笔不在重建范围内，重建后仍在（A5）' and '第 1 / 2 步确认' are absent. The non-USD amount lacks the mock's '≈ $299.00' (D4). Mobile lacks the collapsed '筛选 · 6 项' filter. Nothing was rendered to check layout."
+    - "Code (LOW): if the familyId or preview fetch fails, rebuild sends acknowledgedManualEditCount 0 with no client-side check that the preview loaded. The server must enforce this; the client should not default it."
+    - "Code (LOW): default period uses toISOString (UTC), so it can show the wrong month near a month boundary in non-UTC zones."
+  fix_tasks:
+    - "7.F1 FIX (HIGH, runtime) - replace expenseAPI.getCategories() with expenseCategoryAPI.getAll() in ExpenseDetail.vue, and remove the expenseAPI import. Add a test that does not mock the category module, or asserts the real export names of api/expense.js."
+    - "7.F2 FIX (HIGH, money) - 本页合计 must not sum mixed currencies under $. Sum only when a single currency is selected, or show per-currency totals. Add a test with a CNY row."
+    - "7.F3 FIX (HIGH, spec) - in NEVER_IMPORTED state, hide 笔数 and 合计 tiles or show 无明细 in their place. Add a test that asserts no 0 笔 text."
+    - "7.F4 FIX (HIGH, C13) - rebuild loss amounts through formatCurrency(loss.amount, loss.currency)."
+    - "7.F5 FIX (MEDIUM) - add a confirm step before removeRow. Add try/catch with a visible error to saveEdit, removeRow and load. Stop swallowing errors silently."
+    - "7.F6 FIX (MEDIUM, visual diff) - run the dev stack, or a fixture route, and compare #detail-desktop and #detail-mobile. Fix the drift listed in the findings (删除/丢弃 copy, A5 line, 第 1/2 步, ≈ USD on CNY rows, mobile collapsed filter). Do not tick 7.5 until the rendered check is done."
+
+- group: 7 / attempt: 2 / status: BLOCK (no score) -> RETRY / reviewer: external skeptical evaluator, inline review of staged group 7 diff against contracts/group-7.md and specs/expense-detail/spec.md
+  verified:
+    - "Runtime: cd frontend && npm test -> 6 files, 62 passed, 0 failed. Baseline 39 + 5 contract + 18 ExpenseDetail = 62. No regression."
+    - "HIGH 1 (expenseAPI) fixed: no expenseAPI import left in ExpenseDetail.vue; it calls expenseCategoryAPI.getAll(). Mutation check: renamed the expenseCategoryAPI export in expense.js, ran the contract test, restored (byte-identical, no unstaged diff). Result: 2 tests fail (the export-name list and the getAll check), not 3 as the implementer reported. The contract test asserts a hardcoded export list; it does not read the SFC's imports. A reintroduced expenseAPI import is caught only indirectly (component test mock lacks that name; not run)."
+    - "HIGH 2 (本页合计) fixed: pageTotals is keyed by currency, one figure per currency. No cross-currency addition on this page (see answer below). No test covers it."
+    - "HIGH 3 (NEVER_IMPORTED stats) fixed: stats row is v-if'd off for NEVER_IMPORTED. No test covers it."
+    - "HIGH 4 (rebuild loss amounts) fixed: formatCurrency(loss.amount, loss.currency || 'USD'). No test covers it."
+    - "Conventions: no <style>, no style=, no console.log, Composition API, familyAPI.getDefault, response.success. bg-primary maps to the project token."
+  findings:
+    - "HIGH (error handling, carried over from 7.F5): load() catch sets details = [] with no message. A failed search renders 该筛选条件下没有明细 with 笔数 0, which is the false-zero class HIGH 3 was about. 7.F5 explicitly required a visible error for load(); not done."
+    - "HIGH (destructive op fails silently): confirmRebuild awaits expenseDetailAPI.rebuild with no try/catch. A server rejection (for example the manual-edit count changed between preview and confirm, another tab, or the 400 on confirmation mismatch) is an unhandled rejection; the dialog stays open with no message. Realistic on a multi-tab finance page."
+    - "HIGH (false money label): currency option 'All（折算为USD）' is wrong. The page never converts. Backend search with no currency filter returns mixed-currency rows unconverted (controller only filters, no FX), and the page shows native amounts with per-currency totals. Same defect class as the rejected HIGH 2."
+    - "MEDIUM: openRebuild has no try/catch; onMounted familyAPI.getDefault is unguarded."
+    - "MEDIUM: contract test does not check the SFC's imports, see HIGH 1 above."
+    - "MEDIUM (test gap): no test for HIGH 2, HIGH 3, HIGH 4, delete-dialog wording (recoverable vs manual), saveEdit or delete error surfacing, or load error surfacing."
+    - "Still open from attempt 1: 丢弃 vs 删除 copy, 第 1/2 步 text, ≈ USD equivalent on CNY rows (mock D4), mobile collapsed filter (mock)."
+    - "7.5 VISUAL DIFF is ticked [x] with no rendered comparison done."
+  visual_diff_decision: "DEFECT OF THE WORK, not an environment limit. Chosen. ExpenseDetail.vue imports no router and no auth store; it mounts without a login. The login guard only affects the routed app. A harness can mount the component directly with stubbed api/expense and api/family modules, with no credentials (see 7.G1)."
+  answer_currency_addition: "No. On this page the client only sums within one currency (pageTotals). Stats count rows; edited and manual tiles count rows; rebuild losses are listed, not summed. The only remaining currency defect is the 'All（折算为USD）' label."
+  scoring: "Withheld: HIGH findings present, so BLOCK per step 1. The visual-diff deduction would apply to Code/Spec once the blockers are cleared."
+  fix_tasks:
+    - "7.G1 FIX (HIGH, error handling) — load(): show a visible error and do not render a false empty state. confirmRebuild and openRebuild: try/catch with an in-dialog error; keep the dialog open on failure. Guard onMounted getDefault. Add tests for each error path."
+    - "7.G1 FIX (HIGH, money label) — change the 'All' option label to a truthful one (for example 'All（分币种显示）'). Rows show native currency, totals are per currency."
+    - "7.G1 FIX (MEDIUM, tests) — add tests for per-currency totals (CNY 2000 + USD 100 shows two figures), NEVER_IMPORTED hides stats, loss rows use formatCurrency, delete dialog wording, and error surfacing for saveEdit, delete, load and rebuild. Make the contract test read the SFC's import names, or state in its comment that it does not."
+    - "7.G1 FIX (visual diff, MEDIUM) — do the rendered check without credentials: a Vite harness outside the routed app mounts ExpenseDetail.vue with stubbed api modules and the project's Tailwind config, then compare against #detail-desktop and #detail-mobile at 1280 and 375 widths. Fix the copy drift listed above. Untick 7.5 until this is done."
+  STATUS: RETRY
+
+- group: 7 / attempt: 3 / status: BLOCK (no score) -> RETRY / reviewer: external skeptical evaluator, inline review of staged group 7 diff against contracts/group-7.md and specs/expense-detail/spec.md
+  verified:
+    - "Runtime: cd frontend && npm test -> 6 files, 62 passed, 0 failed. Baseline 39 + 5 contract + 18 ExpenseDetail = 62. No regression."
+    - "Attempt 2 HIGH load() false zero: fixed. loadError state, distinct panel with 重试, empty-state text only when the load succeeded. No test covers it."
+    - "Attempt 2 HIGH confirmRebuild with no catch: the confirm path is fixed (try/catch, message says the rebuild was NOT executed, preview refreshed). No test covers it. The preview path is NOT fixed, see finding 1."
+    - "Attempt 2 HIGH 'All（折算为USD）': label is now 全部币种（各自原币种显示）, template line 38. No conversion is claimed anywhere. Fixed."
+    - "Visual diff: frontend/harness plus vite.harness.config.js mounts the real ExpenseDetail.vue with api/expense and api/family aliased to stubs. No router, no login. This is a legitimate route to the VISUAL DIFF requirement. I did not render it myself. Mobile layout judged from code: below md a card list replaces the table, filters collapse behind a 筛选 · 6 项 toggle, which matches the structure of mock #detail-mobile."
+    - "Conventions: no <style>, no style= attributes, primary token resolves to hsl(142 76% 36%) in style.css, familyAPI.getDefault, response.success, formatCurrency(value, currency) used on all amounts."
+  findings:
+    - "HIGH (destructive dialog states a false zero): openRebuild() has no try/catch. If getRebuildPreview rejects (5xx, network), manualEditCount keeps its prior value (0 on first open), so the dialog renders 该期间没有手工改动，重建不会丢失任何人工判断。 with no error shown and an unhandled rejection. The user is told nothing will be lost when the system does not know. Same false-zero class as attempt-2 HIGH 1, now on the rebuild path. The server count check on confirm limits actual data loss, but the dialog itself lies."
+    - "HIGH (stale loss list for a different period): the rebuild dialog stays open when filters.period changes (no watcher on the period, the input is not disabled). confirmRebuild then posts expensePeriod = the current period with acknowledgedManualEditCount from the previous period's preview. If the two counts coincide, the server accepts a rebuild whose loss list the user never saw."
+    - "MEDIUM: refresh and filter changes do not reset page. Only clearFilters resets it. A shrunk result set on page 2+ shows 该筛选条件下没有明细 next to a range line such as 第 51–50 instead of loading page 1."
+    - "MEDIUM: load() has no else branch for success:false. A response that resolves with success:false (not an HTTP error, which the interceptor rejects) keeps the previous period's rows and stats. Low likelihood, since the interceptor rejects HTTP errors."
+    - "MEDIUM (tests): no test for any attempt-2 HIGH fix (load error, rebuild failure, currency label) and none for the openRebuild failure above."
+    - "LOW: filter-toggle label 筛选 · 6 项 is a hardcoded literal copied from the mock. The collapsed row holds 5 inputs and a clear button."
+    - "LOW: the currency label deliberately deviates from mock #detail-desktop, which still reads 折算为USD. The mock is now stale and should be updated or the deviation noted."
+  visual_diff_decision: "Harness accepted as a legitimate way to satisfy the VISUAL DIFF requirement. It renders the real component with stubbed data and no auth. Fixture rows mirror the mock rows, so the comparison is mock-to-render. Open for the user: frontend/harness is staged into the repo. Decide whether it ships."
+  scoring: "Withheld: a HIGH finding is present, so BLOCK per step 1. The defect is a false zero in a destructive confirmation, the same class that blocked attempt 2. The server count gate prevents silent loss, but not the misleading claim. The fix is small (try/catch, a period watcher, one test each), so the retry is cheap."
+  fix_tasks:
+    - "7.H1 FIX (HIGH) — openRebuild: try/catch. On failure show an in-dialog message that the loss list could not be loaded and the rebuild cannot be confirmed. Do not render the 没有手工改动 sentence. Disable confirm until the preview has loaded. Watch filters.period: close the dialog or re-preview when it changes. Add tests for preview failure and for period change while open."
+    - "7.H2 FIX (MEDIUM) — reset page to 0 on refresh and on filter change. Add an else branch for success:false in load(). Add tests for the attempt-2 error paths (load error, rebuild failure, currency label)."
+  STATUS: RETRY
+
+- group: 7 / attempt: 4 / status: PASS (no CRITICAL/HIGH; total 77) / reviewer: external skeptical evaluator, inline review of staged group 7 diff against contracts/group-7.md and specs/expense-detail/spec.md
+  verified:
+    - "Runtime: cd frontend && npm test -> 6 files, 70 passed, 0 failed. Baseline 39 + 5 contract + 26 ExpenseDetail = 70. Meets the expected 70."
+    - "Attempt 3 HIGH openRebuild false zero: fixed. openRebuild has try/catch and sets previewLoaded. The 没有手工改动 sentence renders only under v-else-if previewLoaded (template line ~465). A failed preview shows rebuild-error and confirmRebuild refuses when previewLoaded is false. Tests: 预览失败时不得宣称, 预览失败后不得让用户确认."
+    - "Attempt 3 HIGH period change: fixed for the open dialog. The watcher on filters.period closes the dialog and clears losses, previewLoaded and manualEditCount. Test: 改了期间之后旧的损失清单必须失效."
+    - "Attempt 2 items: load() shows loadError with 重试 and no false empty state; confirmRebuild try/catch states 重建未执行; currency option is now 全部币种（各自原币种显示）; per-currency totals via pageTotals; NEVER_IMPORTED hides stats; loss rows and edit rows use formatCurrency with sign; delete wording distinguishes CSV vs manual."
+    - "Conventions: no <style> block and no style= attributes in ExpenseDetail.vue; response.success used; familyAPI.getDefault used; Composition API with script setup; primary token used."
+  findings (all MEDIUM or below, scored not gated, per the process note):
+    - "MEDIUM (unhandled promise, false zero, borderline): onMounted awaits familyAPI.getDefault() with no try/catch. On rejection, load() never runs, loadError stays empty, and the page shows 该筛选条件下没有明细 with 有明细 · 当前 0 笔. This is the false-zero class, but it is an unhandled promise, so it is scored here per the process note. It is the strongest candidate for the next round."
+    - "MEDIUM (H2 carryover, not done): the 查询 button (@click=load, line ~46) and filter changes do not reset page to 0. Narrowing filters while on page 3 shows 该筛选条件下没有明细 next to 笔数 N > 0. load() still has no success:false branch. 7.H2 stays open."
+    - "MEDIUM (stale state after period change): the watcher resets losses and page but does not reload. The table, period badge and periodStatus still show the previous period until 查询 is pressed. 强制重建 is gated on the previous period's periodStatus, so it can appear for a period that was never imported. Backend forceRebuildPeriod returns 0 early when there are no imported rows, so this is a misleading no-op, not data loss."
+    - "MEDIUM (narrow race, borderline): openRebuild does not check the period on response. If the user changes period and reopens while the first preview is in flight, and the old response arrives last, the dialog can show the old period's loss list while confirm targets the new period. The server count gate only catches it when the counts differ. Fix: compare the period captured at call time before writing state."
+    - "MEDIUM (claim not true): the implementer says the mock label was corrected in both copies. It was not. docs/superpowers/specs/mocks/2026-11-29-expense-detail-and-monthly-trend-mocks.html:487 and openspec/changes/expense-detail-and-monthly-trend/mocks.html:487 still read All（折算为USD）. The component is correct; the mock is stale. 7.G1 stays open for this."
+    - "MEDIUM (code size): ExpenseDetail.vue is 822 lines, over the 800-line cap in coding-style.md. Split the rebuild dialog and pagination into child components."
+    - "LOW: formatCurrency is a local copy with a '$' fallback for any code other than CNY. Only USD and CNY are offered, so this is latent. Rebuild-error text renders twice (testid rebuild-error at two places). No loading indicator in the rebuild dialog while the preview is in flight."
+    - "Visual diff (7.F6): not re-verified in this round. The harness is staged under frontend/harness. Left open."
+  scoring: "Spec 78 (stale period state, false zero on family failure, mock claim wrong). Runtime 80 (70/70; no tests for page reset, family failure, or the race). Code 70 (822 lines, unguarded onMounted, duplicated formatCurrency, mock drift). Total = 78*0.4 + 80*0.4 + 70*0.2 = 77.2. Threshold 70: PASS. Borderline call: the onMounted false zero and the in-flight race would each be BLOCK-worthy if the process note did not exempt unhandled promises and missing tests. They were scored, not gated."
+  tasks_ticked: "7.E, 7.F1-7.F5, 7.H1. Left open: 7.F6 (visual diff not re-verified), 7.G1 (mock label still wrong), 7.H2 (page reset and success:false not done)."
+  STATUS: PASS
