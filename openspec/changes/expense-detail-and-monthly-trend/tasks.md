@@ -190,11 +190,11 @@
 
 ## 9. 路由接入 + 验证 + 收尾
 
-- [ ] 9.1 在 `frontend/src/router/index.js` 的 analysis 父路由下加 `analysis/expense-detail` 与 `analysis/expense-monthly-trend`（lazy-loaded）
-- [ ] 9.2 在 `frontend/src/components/Sidebar.vue` 加两个导航入口
-- [ ] 9.3 在分析页的可钻取格子上接入跳转；含资产负债调整的格子显式标为不可钻取
-- [ ] 9.4 Run backend test suite — `cd backend && mvn test`，确认无回归（注意：`ExpenseControllerTest` 与 `ExpenseServiceTest` 共 18 个用例在本 change 之前就是红的，以基线为准不计入回归）
-- [ ] 9.5 Run frontend test suite — `cd frontend && npm test`，确认无回归
-- [ ] 9.6 Run python test suite — `cd tools/expense-import && python -m pytest`，确认 226 个既有测试无回归
-- [ ] 9.7 Run superpowers:verification-before-completion（跑上述三套测试命令；`grep -r "console\.log" frontend/src` 确认无遗留调试语句）
+- [x] 9.1 在 `frontend/src/router/index.js` 的 analysis 父路由下加 `analysis/expense-detail` 与 `analysis/expense-monthly-trend`（lazy-loaded）
+- [x] 9.2 在 `frontend/src/components/Sidebar.vue` 加两个导航入口
+- [x] 9.3 在分析页的可钻取格子上接入跳转；含资产负债调整的格子显式标为不可钻取
+- [x] 9.4 Run backend test suite — `cd backend && mvn test`，确认无回归（注意：`ExpenseControllerTest` 与 `ExpenseServiceTest` 共 18 个用例在本 change 之前就是红的，以基线为准不计入回归）
+- [x] 9.5 Run frontend test suite — `cd frontend && npm test`，确认无回归
+- [x] 9.6 Run python test suite — `cd tools/expense-import && python -m pytest`，确认 226 个既有测试无回归
+- [x] 9.7 Run superpowers:verification-before-completion（跑上述三套测试命令；`grep -r "console\.log" frontend/src` 确认无遗留调试语句）
 - [ ] 9.8 （可选）手工冒烟：用一个真实月份跑 `run.py <period> --post` → 明细页核对笔数与合计 → 改一笔分类看分析页数字变化 → 重跑导入确认该笔未被覆盖 → 趋势页币种切 `All` 确认曲线在
