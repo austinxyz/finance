@@ -33,6 +33,7 @@ public class RunwayReportService {
     private static final String DEFAULT_CATEGORY_COLOR = "hsl(215 20% 65%)";
 
     private final RunwayReportRepository runwayReportRepository;
+    private final com.finance.app.service.DataProtectionService dataProtectionService;
     private final ExpenseCategoryMajorRepository expenseCategoryMajorRepository;
     private final ObjectMapper objectMapper;
 
@@ -78,6 +79,10 @@ public class RunwayReportService {
         if (!report.getFamilyId().equals(familyId)) {
             throw new UnauthorizedException("无权删除其他家庭的报告");
         }
+
+        // 数据保护：受保护的家庭不允许删除
+        dataProtectionService.validateDeleteOperation(familyId, "删除资金跑道报告: " + id);
+
         runwayReportRepository.delete(report);
         log.info("删除资金跑道报告: id={}, familyId={}", id, familyId);
     }

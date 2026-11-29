@@ -26,6 +26,7 @@ import java.util.stream.Collectors;
 public class ExpenseBudgetService {
 
     private final ExpenseBudgetRepository budgetRepository;
+    private final com.finance.app.service.DataProtectionService dataProtectionService;
     private final ExpenseCategoryMajorRepository majorCategoryRepository;
     private final ExpenseCategoryMinorRepository minorCategoryRepository;
 
@@ -200,6 +201,12 @@ public class ExpenseBudgetService {
      */
     @Transactional
     public void deleteBudget(Long id) {
+        ExpenseBudget budget = budgetRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("预算不存在: " + id));
+
+        // 数据保护：受保护的家庭不允许删除
+        dataProtectionService.validateDeleteOperation(budget.getFamilyId(), "删除预算: " + id);
+
         budgetRepository.deleteById(id);
         log.info("删除预算: {}", id);
     }
