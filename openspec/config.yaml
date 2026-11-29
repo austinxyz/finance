@@ -199,8 +199,8 @@ rules:
 
   tasks:
     - Each task should be completable in under 1 hour
-    - Group by layer in order: Backend DTOs, Repository, Service, Controller, Frontend API, Vue component, Router/Sidebar, Tests, Smoke test
+    - "Group by layer in order: Backend DTOs, Repository, Service, Controller, Frontend API, Vue component, Router/Sidebar, Tests, Smoke test"
     - When the service reads monetary amounts, include an explicit sub-task to convert each record to USD using ExchangeRateService before summing
-    - Always include a testing group with sub-tasks for: service unit test (happy path with mixed USD/CNY), service unit test (empty data), controller test (HTTP 200 shape and auth rejection), and Vue component test for key computed properties and conditional rendering (REQUIRED, not optional)
+    - "Always include a testing group with sub-tasks for: service unit test (happy path with mixed USD/CNY), service unit test (empty data), controller test (HTTP 200 shape and auth rejection), and Vue component test for key computed properties and conditional rendering (REQUIRED, not optional)"
     - Include a manual smoke-test task at the end (can be marked optional)
     - Prefix task IDs with group number (e.g. 1.1, 1.2, 2.1)

@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 public class InvestmentTransactionService {
 
     private final InvestmentTransactionRepository transactionRepository;
+    private final com.finance.app.service.DataProtectionService dataProtectionService;
     private final AssetAccountRepository assetAccountRepository;
     private final UserRepository userRepository;
     private final AssetRecordRepository assetRecordRepository;
@@ -205,9 +206,13 @@ public class InvestmentTransactionService {
      */
     @Transactional
     public void deleteTransaction(Long id) {
-        if (!transactionRepository.existsById(id)) {
-            throw new IllegalArgumentException("交易记录不存在");
-        }
+        InvestmentTransaction transaction = transactionRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("交易记录不存在"));
+
+        // 数据保护：受保护的家庭不允许删除
+        dataProtectionService.validateDeleteOperation(
+            getFamilyIdByAccountId(transaction.getAccountId()), "删除投资交易记录: " + id);
+
         transactionRepository.deleteById(id);
         log.info("删除投资交易记录成功: id={}", id);
     }
@@ -358,5 +363,19 @@ public class InvestmentTransactionService {
             .createdAt(transaction.getCreatedAt())
             .updatedAt(transaction.getUpdatedAt())
             .build();
+    }
+
+    /**
+     * 通过投资账户反查所属家庭（AssetAccount 关联 userId，不直接持有 familyId）
+     */
+    private Long getFamilyIdByAccountId(Long accountId) {
+        if (accountId == null) {
+            return null;
+        }
+        return assetAccountRepository.findById(accountId)
+            .map(com.finance.app.model.AssetAccount::getUserId)
+            .flatMap(userRepository::findById)
+            .map(com.finance.app.model.User::getFamilyId)
+            .orElse(null);
     }
 }

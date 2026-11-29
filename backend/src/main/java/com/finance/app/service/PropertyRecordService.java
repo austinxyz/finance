@@ -1,7 +1,9 @@
 package com.finance.app.service;
 
 import com.finance.app.model.PropertyRecord;
+import com.finance.app.repository.AssetAccountRepository;
 import com.finance.app.repository.PropertyRecordRepository;
+import com.finance.app.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +16,15 @@ public class PropertyRecordService {
 
     @Autowired
     private PropertyRecordRepository propertyRecordRepository;
+
+    @Autowired
+    private AssetAccountRepository assetAccountRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private DataProtectionService dataProtectionService;
 
     /**
      * 创建房产记录
@@ -56,7 +67,28 @@ public class PropertyRecordService {
      */
     @Transactional
     public void delete(Long id) {
+        PropertyRecord record = propertyRecordRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("房产记录不存在: " + id));
+
+        // 数据保护：受保护的家庭不允许删除
+        dataProtectionService.validateDeleteOperation(
+                getFamilyIdByAssetAccountId(record.getAssetAccountId()), "删除房产记录: " + id);
+
         propertyRecordRepository.deleteById(id);
+    }
+
+    /**
+     * 通过资产账户反查所属家庭（AssetAccount 关联 userId，不直接持有 familyId）
+     */
+    private Long getFamilyIdByAssetAccountId(Long assetAccountId) {
+        if (assetAccountId == null) {
+            return null;
+        }
+        return assetAccountRepository.findById(assetAccountId)
+                .map(com.finance.app.model.AssetAccount::getUserId)
+                .flatMap(userRepository::findById)
+                .map(com.finance.app.model.User::getFamilyId)
+                .orElse(null);
     }
 
     /**
