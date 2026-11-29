@@ -337,7 +337,7 @@ class ExpenseDetailServiceTest {
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
         when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
 
-        ExpenseDetailRecord updated = service.updateDetail(1L, FAMILY, 82L, new BigDecimal("280.80"), "USD", "改成学费", USER);
+        ExpenseDetailRecord updated = service.updateDetail(1L, FAMILY, 82L, new BigDecimal("280.80"), "USD", "改成学费", null, USER);
 
         assertTrue(updated.getManuallyEdited(), "改过的笔必须打标记，否则重跑导入会覆盖它");
         assertEquals(82L, updated.getMinorCategoryId());
@@ -354,7 +354,7 @@ class ExpenseDetailServiceTest {
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
         when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
 
-        service.updateDetail(1L, FAMILY, 82L, new BigDecimal("280.80"), "USD", null, USER);
+        service.updateDetail(1L, FAMILY, 82L, new BigDecimal("280.80"), "USD", null, null, USER);
 
         verify(recordRepository).saveAll(any());
     }
@@ -624,7 +624,7 @@ class ExpenseDetailServiceTest {
         when(detailRepository.findById(9L)).thenReturn(Optional.of(other));
 
         assertThrows(ForbiddenException.class,
-            () -> service.updateDetail(9L, FAMILY, 82L, null, null, null, USER));
+            () -> service.updateDetail(9L, FAMILY, 82L, null, null, null, null, USER));
         verify(detailRepository, never()).save(any());
     }
 
@@ -864,5 +864,86 @@ class ExpenseDetailServiceTest {
 
         assertEquals(0, BigDecimal.ZERO.compareTo(previouslyDerived.getAmount()),
             "派生行应归零，实际: " + previouslyDerived.getAmount());
+    }
+
+    // ============ 备注 ============
+
+    @Test
+    @DisplayName("备注应该存下来，且不碰银行原始摘要")
+    void noteIsStoredWithoutTouchingBankDescription() {
+        // description 是对账依据 —— 分类存疑时要靠它回去核 CSV。
+        // 备注写进 description 就把这个依据覆盖了，且无法恢复。
+        ExpenseDetailRecord existing = detail(1L, 67L, "84.12", "USD");
+        existing.setDescription("SAMPLE * COFFEE #881");
+        when(detailRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(detailRepository.save(any(ExpenseDetailRecord.class)))
+            .thenAnswer(inv -> inv.getArgument(0));
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+
+        ExpenseDetailRecord updated = service.updateDetail(
+            1L, FAMILY, null, null, null, null, "公司团建，可报销", USER);
+
+        assertEquals("公司团建，可报销", updated.getNote());
+        assertEquals("SAMPLE * COFFEE #881", updated.getDescription(), "原始摘要不得被备注覆盖");
+    }
+
+    @Test
+    @DisplayName("只改备注不得打上手工改动标记")
+    void noteOnlyEditDoesNotFreezeTheRow() {
+        // 打了标记，这一笔就永远不吃 CSV 的更正了。加个备注不该有这种后果——
+        // 备注是附加信息，和银行数据不冲突。
+        ExpenseDetailRecord existing = detail(1L, 67L, "84.12", "USD");
+        when(detailRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(detailRepository.save(any(ExpenseDetailRecord.class)))
+            .thenAnswer(inv -> inv.getArgument(0));
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+
+        ExpenseDetailRecord updated = service.updateDetail(
+            1L, FAMILY, null, null, null, null, "报销中", USER);
+
+        assertFalse(updated.getManuallyEdited(),
+            "只加备注不改金额分类，重跑导入仍应能更正这一笔");
+    }
+
+    @Test
+    @DisplayName("备注连同金额一起改时，仍然要打手工改动标记")
+    void noteAlongsideAmountStillFreezesTheRow() {
+        givenMinorCategories(82L);
+        ExpenseDetailRecord existing = detail(1L, 67L, "84.12", "USD");
+        when(detailRepository.findById(1L)).thenReturn(Optional.of(existing));
+        when(detailRepository.save(any(ExpenseDetailRecord.class)))
+            .thenAnswer(inv -> inv.getArgument(0));
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+
+        ExpenseDetailRecord updated = service.updateDetail(
+            1L, FAMILY, 82L, new BigDecimal("90.00"), "USD", null, "顺手写个备注", USER);
+
+        assertTrue(updated.getManuallyEdited(), "改了金额就是手工改动，备注不改变这一点");
+    }
+
+    @Test
+    @DisplayName("重跑导入不得抹掉备注")
+    void reimportKeepsTheNote() {
+        // 导入只更新来自 CSV 的字段。备注是 CSV 里没有的东西，
+        // 被顺手清空的话用户不会收到任何提示。
+        givenMinorCategoriesBatch(67L);
+        ExpenseDetailRecord existing = detail(1L, 67L, "84.12", "USD");
+        existing.setNote("已报销");
+        existing.setSourceHash("h1");
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(existing));
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+        when(detailRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        ExpenseDetailRecord incoming = detail(null, 67L, "99.99", "USD");
+        incoming.setSourceHash("h1");
+        incoming.setDescription("SAMPLE * UPDATED");
+        service.importDetails(FAMILY, PERIOD, List.of(incoming), USER);
+
+        assertEquals("已报销", existing.getNote(), "导入更新不得清掉备注");
+        assertEquals(0, new BigDecimal("99.99").compareTo(existing.getAmount()), "金额照常更新");
     }
 }

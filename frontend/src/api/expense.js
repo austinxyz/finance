@@ -155,6 +155,12 @@ export const expenseDetailAPI = {
     })
   },
 
+  // 筛选器的来源选项。取自该家庭实际存在的数据 —— 按当前页取的话，
+  // 没出现在这一页的来源就选不到，筛选器反而筛不全。
+  getSources(familyId) {
+    return request.get('/expenses/details/sources', { params: { familyId } })
+  },
+
   // 手工新增一笔（人民币、现金等无 CSV 来源的开支）
   create(detail, familyId) {
     return request.post('/expenses/details', detail, { params: { familyId } })

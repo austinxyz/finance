@@ -10,7 +10,8 @@ vi.mock('../../api/expense', () => ({
     update: vi.fn(),
     remove: vi.fn(),
     getRebuildPreview: vi.fn(),
-    rebuild: vi.fn()
+    rebuild: vi.fn(),
+    getSources: vi.fn()
   },
   expenseCategoryAPI: { getAll: vi.fn() }
 }))
@@ -49,15 +50,25 @@ function rows(...overrides) {
   }))
 }
 
-async function mountPage({ status = 'HAS_DETAIL', content = rows({}) } = {}) {
+const CATEGORIES = [
+  {
+    id: 10,
+    name: '食',
+    minorCategories: [{ id: 67, name: '饮食' }, { id: 68, name: '水电煤物业' }]
+  },
+  { id: 20, name: '住', minorCategories: [{ id: 84, name: '租房还贷' }, { id: 82, name: '学费' }] }
+]
+
+async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [] } = {}) {
   familyAPI.getDefault.mockResolvedValue(ok({ id: 1, name: 'Austin家' }))
-  expenseCategoryAPI.getAll.mockResolvedValue(ok([]))
+  expenseCategoryAPI.getAll.mockResolvedValue(ok(cats))
   expenseDetailAPI.getPeriodStatus.mockResolvedValue(
     ok({ period: '2026-11', status, drillable: status === 'HAS_DETAIL' })
   )
   expenseDetailAPI.search.mockResolvedValue(
     ok({ content, totalElements: content.length, totalPages: 1, page: 0, size: 50 })
   )
+  expenseDetailAPI.getSources.mockResolvedValue(ok(['chase_checking', 'venmo', 'MANUAL']))
 
   const wrapper = mount(ExpenseDetail, { global: { plugins: [createPinia()] } })
   await flushPromises()
@@ -238,7 +249,7 @@ describe('ExpenseDetail', () => {
     })
 
     it('保存修改会调用 update 并带上已改的分类', async () => {
-      const wrapper = await mountPage()
+      const wrapper = await mountPage({ cats: CATEGORIES })
       expenseDetailAPI.update.mockResolvedValue(ok({ id: 1 }))
 
       await wrapper.find('[data-testid="edit-1"]').trigger('click')
@@ -436,6 +447,79 @@ describe('ExpenseDetail', () => {
       expect(expenseDetailAPI.search).toHaveBeenCalledWith(
         expect.objectContaining({ period: '2026-10' })
       )
+    })
+  })
+
+  describe('备注与下拉选择', () => {
+    async function mountWithCats(row = {}) {
+      return mountPage({ content: rows(row), cats: CATEGORIES })
+    }
+
+    it('小类用下拉选择，按大类分组', async () => {
+      const wrapper = await mountWithCats()
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await flushPromises()
+
+      const select = wrapper.find('[data-testid="edit-minor"]')
+      expect(select.element.tagName).toBe('SELECT')
+      // 光有 option 不够：没分组的话「饮食」和「租房还贷」平铺在一起，
+      // 同名小类分不清属于哪个大类
+      const groups = select.findAll('optgroup')
+      expect(groups.map((g) => g.attributes('label'))).toEqual(['食', '住'])
+      expect(select.findAll('option').map((o) => o.text())).toContain('饮食')
+    })
+
+    it('来源筛选用下拉，选项来自服务端去重列表', async () => {
+      const wrapper = await mountWithCats()
+
+      const select = wrapper.find('[data-testid="filter-source"]')
+      expect(select.element.tagName).toBe('SELECT')
+      const values = select.findAll('option').map((o) => o.attributes('value'))
+      expect(values).toContain('chase_checking')
+      expect(values).toContain('MANUAL')
+      expect(values[0]).toBe('')
+    })
+
+    it('备注与银行摘要是两个字段，摘要对导入笔只读', async () => {
+      const wrapper = await mountWithCats({ description: 'SAMPLE GROCERY #1182' })
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await flushPromises()
+
+      // 摘要是回去核 CSV 的唯一依据，不能让它被备注覆盖
+      expect(wrapper.find('[data-testid="edit-description"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="source-description"]').text())
+        .toContain('SAMPLE GROCERY #1182')
+      expect(wrapper.find('[data-testid="edit-note"]').exists()).toBe(true)
+    })
+
+    it('只改备注时不得回传摘要，否则服务端会把这一笔冻结', async () => {
+      const wrapper = await mountWithCats()
+      expenseDetailAPI.update.mockResolvedValue(ok({ id: 1 }))
+
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="edit-note"]').setValue('公司团建，可报销')
+      await wrapper.find('[data-testid="edit-save"]').trigger('click')
+      await flushPromises()
+
+      const payload = expenseDetailAPI.update.mock.calls[0][1]
+      expect(payload.note).toBe('公司团建，可报销')
+      // description 带上就等于「改过摘要」，服务端据此打手工标记，
+      // 这一笔以后再也不吃 CSV 的更正了
+      expect(payload.description).toBeUndefined()
+    })
+
+    it('手工新增时摘要可填，因为没有银行原文要保护', async () => {
+      const wrapper = await mountWithCats()
+      await wrapper.find('[data-testid="add-detail"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="edit-description"]').exists()).toBe(true)
+    })
+
+    it('列表里要能看到备注', async () => {
+      const wrapper = await mountWithCats({ note: '已报销' })
+      expect(wrapper.text()).toContain('已报销')
     })
   })
 })

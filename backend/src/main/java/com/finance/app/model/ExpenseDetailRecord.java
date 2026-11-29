@@ -123,6 +123,15 @@ public class ExpenseDetailRecord {
     private String rawType;
 
     /**
+     * 用户自己写的备注。与 {@link #description} 分开存：description 是银行原文，
+     * 是分类存疑时回去核 CSV 的唯一依据，写了就找不回来。
+     *
+     * <p>导入的更新路径不碰这个字段 —— CSV 里没有它，顺手清空用户不会收到提示。
+     */
+    @Column(length = 500)
+    private String note;
+
+    /**
      * SHA-256(source|account|txn_date|amount|description)。
      * 手工笔为 null —— 匹配不上任何哈希，导入永远不会碰它们。
      */

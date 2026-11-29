@@ -150,10 +150,23 @@ public class ExpenseDetailController {
         dto.setSource(d.getSource());
         dto.setAccount(d.getAccount());
         dto.setDescription(d.getDescription());
+        dto.setNote(d.getNote());
         dto.setSourceHash(d.getSourceHash());
         dto.setOccurrence(d.getOccurrence());
         dto.setManuallyEdited(d.getManuallyEdited());
         return dto;
+    }
+
+    /**
+     * 筛选器用的来源选项。取自该家庭实际存在的数据，不是写死的解析器清单 ——
+     * 写死的话新加解析器要改两处，漏改就选不到。
+     */
+    @GetMapping("/sources")
+    public ResponseEntity<Map<String, Object>> sources(
+            @RequestParam(required = false) Long familyId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        Long targetFamily = authHelper.getAuthorizedFamilyId(authHeader, familyId);
+        return ResponseEntity.ok(ok(detailService.listSources(targetFamily)));
     }
 
     // ============ 期间状态 ============
@@ -237,6 +250,7 @@ public class ExpenseDetailController {
             input.setAmount(dto.getAmount());
             input.setCurrency(dto.getCurrency());
             input.setDescription(dto.getDescription());
+            input.setNote(dto.getNote());
 
             return ResponseEntity.ok(ok(toDto(detailService.createManualDetail(input, userId))));
     }
@@ -251,7 +265,7 @@ public class ExpenseDetailController {
         Long userId = authHelper.getUserIdFromAuth(authHeader);
         return ResponseEntity.ok(ok(toDto(detailService.updateDetail(
                 id, targetFamily, dto.getMinorCategoryId(), dto.getAmount(),
-                dto.getCurrency(), dto.getDescription(), userId))));
+                dto.getCurrency(), dto.getDescription(), dto.getNote(), userId))));
     }
 
     /**

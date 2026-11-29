@@ -498,6 +498,7 @@ public class ExpenseDetailService {
 
         input.setMajorCategoryId(majorCategoryOf(input.getMinorCategoryId()));
         input.setSource("MANUAL");
+        // note 原样保留 —— 手工笔的备注来自调用方
         input.setSourceHash(null);
         input.setOccurrence(1);
         input.setManuallyEdited(true);
@@ -509,14 +510,25 @@ public class ExpenseDetailService {
         return saved;
     }
 
+    /** 该家庭出现过的来源，供筛选器下拉。 */
+    @Transactional
+    public List<String> listSources(Long familyId) {
+        return detailRepository.findDistinctSources(familyId);
+    }
+
     /**
      * 修改一笔。打上手工改动标记 —— 重跑导入据此跳过它，保留这次的判断。
      */
     @Transactional
     public ExpenseDetailRecord updateDetail(Long id, Long familyId, Long minorCategoryId,
                                             BigDecimal amount, String currency,
-                                            String description, Long operatorUserId) {
+                                            String description, String note,
+                                            Long operatorUserId) {
         ExpenseDetailRecord d = requireOwnedByFamily(id, familyId);
+
+        // 只写备注不算与银行数据冲突，所以不打标记。打了的话，加一条备注就等于
+        // 让这一笔永远不再接受 CSV 的更正 —— 用户不会预料到这个后果。
+        boolean conflictsWithSource = false;
 
         if (minorCategoryId != null) {
             // 先推导再赋值：小类不存在时报错，而不是改了小类却留着旧大类 ——
@@ -524,17 +536,26 @@ public class ExpenseDetailService {
             Long majorCategoryId = majorCategoryOf(minorCategoryId);
             d.setMinorCategoryId(minorCategoryId);
             d.setMajorCategoryId(majorCategoryId);
+            conflictsWithSource = true;
         }
         if (amount != null) {
             d.setAmount(amount);
+            conflictsWithSource = true;
         }
         if (currency != null) {
             d.setCurrency(currency);
+            conflictsWithSource = true;
         }
         if (description != null) {
             d.setDescription(description);
+            conflictsWithSource = true;
         }
-        d.setManuallyEdited(true);
+        if (note != null) {
+            d.setNote(note);
+        }
+        if (conflictsWithSource) {
+            d.setManuallyEdited(true);
+        }
 
         ExpenseDetailRecord saved = detailRepository.save(d);
         recalculateAggregate(saved.getFamilyId(), saved.getExpensePeriod());

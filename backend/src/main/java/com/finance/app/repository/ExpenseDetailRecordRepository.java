@@ -77,7 +77,8 @@ public interface ExpenseDetailRecordRepository extends JpaRepository<ExpenseDeta
            "AND (:source IS NULL OR d.source = :source) " +
            "AND (:minAmount IS NULL OR d.amount >= :minAmount) " +
            "AND (:maxAmount IS NULL OR d.amount <= :maxAmount) " +
-           "AND (:keyword IS NULL OR LOWER(d.description) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "AND (:keyword IS NULL OR LOWER(d.description) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
+           "     OR LOWER(d.note) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
            "ORDER BY d.txnDate DESC, d.id DESC")
     Page<ExpenseDetailRecord> search(@Param("familyId") Long familyId,
                                      @Param("expensePeriod") String expensePeriod,
@@ -89,4 +90,15 @@ public interface ExpenseDetailRecordRepository extends JpaRepository<ExpenseDeta
                                      @Param("maxAmount") BigDecimal maxAmount,
                                      @Param("keyword") String keyword,
                                      Pageable pageable);
+
+    /**
+     * 该家庭实际出现过的来源，去重后按字母序。
+     *
+     * <p>筛选器的下拉选项取自这里而不是当前页 —— 按当前页取的话，
+     * 没出现在这一页的来源就选不到，筛选器反而筛不全。
+     */
+    @Query("SELECT DISTINCT d.source FROM ExpenseDetailRecord d " +
+           "WHERE d.familyId = :familyId AND d.source IS NOT NULL " +
+           "ORDER BY d.source")
+    List<String> findDistinctSources(@Param("familyId") Long familyId);
 }

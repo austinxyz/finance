@@ -250,7 +250,7 @@ class ExpenseDetailControllerTest {
         // Given — 调用方属于 family 1，目标明细属于 family 2。
         // 只按 id 取行、不比对家庭的话，任何有效 token 都能改任意一行。
         givenAuthenticated();
-        when(detailService.updateDetail(eq(9L), eq(FAMILY), any(), any(), any(), any(), eq(USER)))
+        when(detailService.updateDetail(eq(9L), eq(FAMILY), any(), any(), any(), any(), any(), eq(USER)))
             .thenThrow(new com.finance.app.exception.ForbiddenException("无权访问其他家庭的明细"));
 
         mockMvc.perform(put("/expenses/details/9")
@@ -278,7 +278,7 @@ class ExpenseDetailControllerTest {
         ExpenseDetailRecord saved = new ExpenseDetailRecord();
         saved.setId(5L);
         saved.setMinorCategoryId(82L);
-        when(detailService.updateDetail(eq(5L), eq(FAMILY), eq(82L), any(), any(), any(), eq(USER)))
+        when(detailService.updateDetail(eq(5L), eq(FAMILY), eq(82L), any(), any(), any(), any(), eq(USER)))
             .thenReturn(saved);
 
         mockMvc.perform(put("/expenses/details/5")
@@ -287,7 +287,7 @@ class ExpenseDetailControllerTest {
                 .content("{\"minorCategoryId\": 82}"))
             .andExpect(status().isOk());
 
-        verify(detailService).updateDetail(eq(5L), eq(FAMILY), eq(82L), any(), any(), any(), eq(USER));
+        verify(detailService).updateDetail(eq(5L), eq(FAMILY), eq(82L), any(), any(), any(), any(), eq(USER));
     }
 
     // ============ 默认范围 ============

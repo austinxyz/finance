@@ -75,20 +75,29 @@
         ]"
       >
         <label class="text-xs md:text-sm font-medium text-gray-700">小类：</label>
-        <input
+        <select
           v-model.number="filters.minorCategoryId"
           data-testid="filter-minor"
-          type="number"
-          placeholder="全部"
-          class="w-20 md:w-24 px-2 py-1.5 border border-gray-300 rounded-lg text-xs md:text-sm"
+          class="w-32 md:w-44 px-2 py-1.5 border border-gray-300 rounded-lg text-xs md:text-sm"
         >
+          <option :value="null">全部小类</option>
+          <optgroup v-for="major in categories" :key="major.id" :label="major.name">
+            <option
+              v-for="m in major.minorCategories || []"
+              :key="m.id"
+              :value="m.id"
+            >{{ m.name }}</option>
+          </optgroup>
+        </select>
         <label class="text-xs md:text-sm font-medium text-gray-700">来源：</label>
-        <input
+        <select
           v-model="filters.source"
           data-testid="filter-source"
-          placeholder="全部"
-          class="w-28 md:w-36 px-2 py-1.5 border border-gray-300 rounded-lg text-xs md:text-sm"
+          class="w-28 md:w-40 px-2 py-1.5 border border-gray-300 rounded-lg text-xs md:text-sm"
         >
+          <option value="">全部来源</option>
+          <option v-for="s in sources" :key="s" :value="s">{{ s }}</option>
+        </select>
         <label class="text-xs md:text-sm font-medium text-gray-700">金额：</label>
         <input
           v-model="filters.minAmount"
@@ -196,6 +205,7 @@
           <div class="mt-1 text-xs text-gray-500">
             {{ row.txnDate }} · {{ row.source }} · {{ categoryLabel(row.minorCategoryId) }}
           </div>
+          <div v-if="row.note" class="mt-1 text-xs text-gray-700 italic">{{ row.note }}</div>
           <div class="mt-2 flex items-center justify-between gap-2">
             <span>
               <span
@@ -245,7 +255,10 @@
               :class="rowClass(row)"
             >
               <td class="px-2 py-1.5 whitespace-nowrap text-gray-900">{{ row.txnDate }}</td>
-              <td class="px-2 py-1.5 text-gray-900">{{ row.description }}</td>
+              <td class="px-2 py-1.5 text-gray-900">
+                {{ row.description }}
+                <div v-if="row.note" class="text-xs text-gray-600 italic">{{ row.note }}</div>
+              </td>
               <td class="px-2 py-1.5 whitespace-nowrap text-gray-600">
                 {{ row.source }}
                 <div class="text-gray-500">{{ row.account }}</div>
@@ -376,12 +389,20 @@
         </div>
         <div class="flex items-center gap-2">
           <label class="w-14 text-xs md:text-sm text-gray-700">分类</label>
-          <input
+          <select
             v-model.number="editing.minorCategoryId"
             data-testid="edit-minor"
-            type="number"
             class="flex-1 px-2 py-1.5 border border-gray-300 rounded-lg text-xs md:text-sm"
           >
+            <option :value="null">请选择小类</option>
+            <optgroup v-for="major in categories" :key="major.id" :label="major.name">
+              <option
+                v-for="m in major.minorCategories || []"
+                :key="m.id"
+                :value="m.id"
+              >{{ m.name }}</option>
+            </optgroup>
+          </select>
         </div>
         <div class="flex items-center gap-2">
           <label class="w-14 text-xs md:text-sm text-gray-700">金额</label>
@@ -401,12 +422,30 @@
             <option value="CNY">CNY</option>
           </select>
         </div>
-        <div class="flex items-center gap-2">
-          <label class="w-14 text-xs md:text-sm text-gray-700">备注</label>
+        <!-- 导入的笔：摘要是银行原文，是分类存疑时回去核 CSV 的唯一依据，只读。
+             手工笔没有原文可保护，可以自己填。 -->
+        <div v-if="editingIsImported" class="flex items-start gap-2">
+          <label class="w-14 text-xs md:text-sm text-gray-700 pt-1.5">摘要</label>
+          <p
+            data-testid="source-description"
+            class="flex-1 px-2 py-1.5 text-xs md:text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg break-all"
+          >{{ editing.description || '（无）' }}</p>
+        </div>
+        <div v-else class="flex items-center gap-2">
+          <label class="w-14 text-xs md:text-sm text-gray-700">摘要</label>
           <input
             v-model="editing.description"
             data-testid="edit-description"
-            placeholder="可选"
+            placeholder="这笔是什么"
+            class="flex-1 px-2 py-1.5 border border-gray-300 rounded-lg text-xs md:text-sm"
+          >
+        </div>
+        <div class="flex items-center gap-2">
+          <label class="w-14 text-xs md:text-sm text-gray-700">备注</label>
+          <input
+            v-model="editing.note"
+            data-testid="edit-note"
+            placeholder="可选，自己写的说明"
             class="flex-1 px-2 py-1.5 border border-gray-300 rounded-lg text-xs md:text-sm"
           >
         </div>
@@ -522,6 +561,7 @@ const loading = ref(false)
 const familyId = ref(null)
 const details = ref([])
 const categories = ref([])
+const sources = ref([])
 const periodStatus = ref('HAS_DETAIL')
 const totalElements = ref(0)
 const totalPages = ref(1)
@@ -574,6 +614,10 @@ const periodStatusHint = computed(() => {
 })
 
 const isManualRow = (row) => !row.sourceHash
+
+// 有来源哈希 = 这一笔来自银行 CSV，摘要是原文，不可改。
+// 新增时 editing 没有 sourceHash，走手工分支。
+const editingIsImported = computed(() => Boolean(editing.value && editing.value.sourceHash))
 const isRefund = (row) => Number(row.amount) < 0
 
 const rowClass = (row) => {
@@ -768,7 +812,8 @@ const openCreate = () => {
     currency: 'CNY',
     amount: '',
     minorCategoryId: null,
-    description: ''
+    description: '',
+    note: ''
   }
 }
 
@@ -781,7 +826,12 @@ const saveEdit = async () => {
     minorCategoryId: editing.value.minorCategoryId,
     amount: editing.value.amount,
     currency: editing.value.currency,
-    description: editing.value.description
+    note: editing.value.note ?? ''
+  }
+  // 导入笔的摘要是只读的，原样回传等于告诉服务端「我改了摘要」——
+  // 它据此打手工改动标记，这一笔以后再也不吃 CSV 的更正。
+  if (!editingIsImported.value) {
+    payload.description = editing.value.description
   }
   try {
     if (editing.value.id) {
@@ -839,6 +889,16 @@ onMounted(async () => {
   } catch (error) {
     // 分类取不到只影响名称显示，明细照常能看 —— 降级而不是中止
     categories.value = []
+  }
+
+  try {
+    const srcRes = await expenseDetailAPI.getSources(familyId.value)
+    if (srcRes && srcRes.success) {
+      sources.value = srcRes.data || []
+    }
+  } catch (error) {
+    // 取不到来源列表，筛选器少一个维度而已，明细照常看
+    sources.value = []
   }
 
   await load()

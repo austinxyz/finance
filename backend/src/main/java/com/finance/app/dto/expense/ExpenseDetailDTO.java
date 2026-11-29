@@ -44,6 +44,9 @@ public class ExpenseDetailDTO {
     private String account;
     private String description;
 
+    /** 用户备注。与 description（银行原文）分开，互不覆盖。 */
+    private String note;
+
     /** 手工笔为 null —— 它不参与导入去重。 */
     private String sourceHash;
     private Integer occurrence;
