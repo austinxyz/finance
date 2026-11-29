@@ -4,6 +4,7 @@ import com.finance.app.exception.UnauthorizedException;
 import com.finance.app.model.User;
 import com.finance.app.repository.UserRepository;
 import com.finance.app.service.AuthService;
+import com.finance.app.service.DeleteTrace;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -161,5 +162,21 @@ public class AuthHelper {
         if (!accountUser.getFamilyId().equals(authenticatedFamilyId)) {
             throw new UnauthorizedException("无权访问其他家庭的账户");
         }
+    }
+
+    /**
+     * 为「受保护家庭下的删除例外」构造可追溯上下文。
+     *
+     * <p>操作者从 JWT 取，不由调用点提供 —— 调用点手写操作者名的话，这条痕迹
+     * 记的就只是调用点声称的身份，而不是真正动手的人。走这个工厂，调用点连
+     * 填错的机会都没有。
+     *
+     * @param authHeader Authorization header，操作者由它推导
+     * @param period 被删数据所属的记账期间 yyyy-MM
+     * @param recordCount 打算删除的笔数
+     * @throws UnauthorizedException 如果Token无效
+     */
+    public DeleteTrace deleteTrace(String authHeader, String period, int recordCount) {
+        return new DeleteTrace(period, recordCount, getUserIdFromAuth(authHeader));
     }
 }

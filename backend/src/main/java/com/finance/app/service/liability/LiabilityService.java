@@ -10,6 +10,7 @@ import com.finance.app.repository.LiabilityAccountRepository;
 import com.finance.app.repository.LiabilityRecordRepository;
 import com.finance.app.repository.LiabilityTypeRepository;
 import com.finance.app.service.ExchangeRateService;
+import com.finance.app.service.ProtectedDataType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -176,7 +177,7 @@ public class LiabilityService {
 
         // 数据保护：检查是否属于受保护的家庭
         Long familyId = getFamilyIdByUserId(account.getUserId());
-        dataProtectionService.validateDeleteOperation(familyId, "删除负债账户: " + account.getAccountName());
+        dataProtectionService.validateDeleteOperation(familyId, ProtectedDataType.LIABILITY, "删除负债账户: " + account.getAccountName());
 
         // 检查是否有关联的负债记录
         boolean hasRecords = recordRepository.existsByAccountId(accountId);
@@ -242,7 +243,7 @@ public class LiabilityService {
 
         LiabilityAccount account = getAccountById(record.getAccountId());
         Long familyId = getFamilyIdByUserId(account.getUserId());
-        dataProtectionService.validateDeleteOperation(familyId, "删除负债记录");
+        dataProtectionService.validateDeleteOperation(familyId, ProtectedDataType.LIABILITY, "删除负债记录");
 
         recordRepository.deleteById(recordId);
     }

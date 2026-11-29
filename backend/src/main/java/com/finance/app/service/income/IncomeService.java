@@ -4,6 +4,7 @@ import com.finance.app.dto.income.*;
 import com.finance.app.model.*;
 import com.finance.app.repository.*;
 import com.finance.app.service.ExchangeRateService;
+import com.finance.app.service.ProtectedDataType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -305,7 +306,7 @@ public class IncomeService {
             .orElseThrow(() -> new IllegalArgumentException("收入记录不存在"));
 
         // 数据保护：检查是否属于受保护的家庭
-        dataProtectionService.validateDeleteOperation(record.getFamilyId(), "删除收入记录");
+        dataProtectionService.validateDeleteOperation(record.getFamilyId(), ProtectedDataType.INCOME, "删除收入记录");
 
         // 投资收益不允许删除
         IncomeCategoryMajor major = majorCategoryRepository.findById(record.getMajorCategoryId())

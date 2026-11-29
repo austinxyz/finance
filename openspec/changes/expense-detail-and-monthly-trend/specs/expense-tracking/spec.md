@@ -25,12 +25,13 @@ MUST NOT 依赖 `ddl-auto=update`。
 - **THEN** 两条记录并存，互不覆盖
 - **AND** 数据库唯一约束不拒绝第二条
 
-#### Scenario: 迁移前的约束矛盾
+#### Scenario: 实体声明与库中实际索引不一致
 
-- **WHEN** 检查迁移前的 `uk_period_category`
-- **THEN** 它是 `(family_id, expense_period, minor_category_id)`，缺少 `currency`
-- **AND** `ExpenseService.batchSaveExpenseRecords` 已按 `...AndCurrency` 查重
-- **AND** 迁移后两者一致，上述多币种共存场景才真正成立
+- **WHEN** 比对 `ExpenseRecord` 的 `@UniqueConstraint` 与库中实际索引
+- **THEN** 实体声明的三列 `uk_period_category` 在库中**并不存在**
+- **AND** 库中实际生效的是四列的 `uk_family_period_category_currency`
+- **AND** `ddl-auto=update` 只增不改，所以实体那行是一张从未兑现的声明
+- **AND** 修正方向是把实体对齐到库中的名字与列，而不是去库里新建一个索引
 
 #### Scenario: 净退款的小类
 

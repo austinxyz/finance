@@ -3,6 +3,7 @@ package com.finance.app.service.expense;
 import com.finance.app.dto.expense.*;
 import com.finance.app.model.*;
 import com.finance.app.repository.*;
+import com.finance.app.service.ProtectedDataType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -22,6 +23,7 @@ import java.util.stream.Collectors;
 public class ExpenseService {
 
     private final ExpenseCategoryMajorRepository majorCategoryRepository;
+    private final DetailBackedPeriodGuard detailBackedPeriodGuard;
     private final ExpenseCategoryMinorRepository minorCategoryRepository;
     private final ExpenseRecordRepository expenseRecordRepository;
     private final ExchangeRateRepository exchangeRateRepository;
@@ -211,6 +213,9 @@ public class ExpenseService {
         ExpenseRecord record = expenseRecordRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("支出记录不存在"));
 
+        detailBackedPeriodGuard.requireNotDetailBacked(
+                record.getFamilyId(), record.getExpensePeriod(), "更新开支记录");
+
         record.setAmount(request.getAmount());
         record.setCurrency(request.getCurrency());
         record.setExpenseType(request.getExpenseType());
@@ -225,6 +230,8 @@ public class ExpenseService {
      */
     @Transactional
     public List<ExpenseRecordDTO> batchSaveExpenseRecords(BatchExpenseRecordRequest request) {
+        detailBackedPeriodGuard.requireNotDetailBacked(
+                request.getFamilyId(), request.getExpensePeriod(), "批量保存开支记录");
         List<ExpenseRecord> savedRecords = new ArrayList<>();
 
         for (BatchExpenseRecordRequest.ExpenseRecordItem item : request.getRecords()) {
@@ -305,7 +312,10 @@ public class ExpenseService {
         ExpenseRecord record = expenseRecordRepository.findById(id)
             .orElseThrow(() -> new IllegalArgumentException("支出记录不存在"));
 
-        dataProtectionService.validateDeleteOperation(record.getFamilyId(), "删除支出记录");
+        detailBackedPeriodGuard.requireNotDetailBacked(
+                record.getFamilyId(), record.getExpensePeriod(), "删除开支记录");
+
+        dataProtectionService.validateDeleteOperation(record.getFamilyId(), ProtectedDataType.EXPENSE_RECORD, "删除支出记录");
 
         expenseRecordRepository.deleteById(id);
     }

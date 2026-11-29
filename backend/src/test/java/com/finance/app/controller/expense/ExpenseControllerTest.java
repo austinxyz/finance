@@ -5,6 +5,7 @@ import com.finance.app.controller.ExpenseController;
 import com.finance.app.dto.expense.*;
 import com.finance.app.model.ExpenseRecord;
 import com.finance.app.service.expense.ExpenseService;
+import com.finance.app.security.AuthHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
@@ -38,6 +39,12 @@ class ExpenseControllerTest {
 
     @MockBean
     private ExpenseService expenseService;
+
+    // ExpenseController 的第二个构造参数。@WebMvcTest 只装配 web 层，
+    // 不给它造 bean 的话整个 context 起不来，13 个用例会全部以
+    // UnsatisfiedDependencyException 失败 —— 看起来像测试逻辑错，其实是装配缺件。
+    @MockBean
+    private AuthHelper authHelper;
 
     private ExpenseCategoryDTO categoryDTO;
     private ExpenseCategoryDTO.MinorCategoryDTO minorCategoryDTO;

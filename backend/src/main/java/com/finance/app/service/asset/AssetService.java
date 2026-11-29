@@ -9,6 +9,7 @@ import com.finance.app.repository.AssetAccountRepository;
 import com.finance.app.repository.AssetRecordRepository;
 import com.finance.app.repository.AssetTypeRepository;
 import com.finance.app.service.ExchangeRateService;
+import com.finance.app.service.ProtectedDataType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -166,7 +167,7 @@ public class AssetService {
 
         // 数据保护：检查是否属于受保护的家庭
         Long familyId = getFamilyIdByUserId(account.getUserId());
-        dataProtectionService.validateDeleteOperation(familyId, "删除资产账户: " + account.getAccountName());
+        dataProtectionService.validateDeleteOperation(familyId, ProtectedDataType.ASSET, "删除资产账户: " + account.getAccountName());
 
         // 检查是否有关联的资产记录
         boolean hasRecords = recordRepository.existsByAccountId(accountId);
@@ -231,7 +232,7 @@ public class AssetService {
 
         AssetAccount account = getAccountById(record.getAccountId());
         Long familyId = getFamilyIdByUserId(account.getUserId());
-        dataProtectionService.validateDeleteOperation(familyId, "删除资产记录");
+        dataProtectionService.validateDeleteOperation(familyId, ProtectedDataType.ASSET, "删除资产记录");
 
         recordRepository.deleteById(recordId);
     }

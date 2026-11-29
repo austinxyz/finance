@@ -6,14 +6,14 @@
 - **Code**: D1 明细独立建表，不与 `expense_records` 合表；D2 唯一索引建在 `(family_id, source_hash, occurrence)`；索引集合在建表时定好（`(family_id, expense_period)`、`(family_id, minor_category_id)`、`(family_id, expense_period, manually_edited)`）—— 这是迁移形状决定，不是事后调优；迁移脚本先检测冲突行再加约束，不自动合并
 - **Threshold**: 80
 
-- [ ] 1.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-1.md with the ### Contract block above; confirm all three fields (Spec, Runtime, Code) are non-empty before proceeding
-- [ ] 1.1 写迁移 SQL 的**冲突检测查询**：列出 `expense_records` 中同 `(family_id, expense_period, minor_category_id)` 而币种不同的行；在真实库上跑一遍并记录结果
-- [ ] 1.2 写迁移 SQL：`DROP INDEX uk_period_category` 并以 `(family_id, expense_period, minor_category_id, currency)` 四列重建；脚本在检测到冲突行时中止而非自动合并
-- [ ] 1.3 RED — 写 `ExpenseDetailRecordTest`：断言实体可持有负 `amount`、`currency` 非空、`occurrence` 默认 1
-- [ ] 1.4 GREEN — 新建 `ExpenseDetailRecord` 实体（含 `source_hash`、`occurrence`、`manually_edited`、`txn_date`、`currency`、`description`、`source`、`account`）与四个索引声明
-- [ ] 1.5 更新 `ExpenseRecord` 实体的 `@UniqueConstraint` 加入 `currency`，与 1.2 的迁移保持一致
-- [ ] 1.6 新建 `ExpenseDetailRecordRepository`：按期间、按哈希、按筛选分页查询；所有查询指名列，不用 `SELECT *`
-- [ ] 1.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-1.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 1.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-1.md with the ### Contract block above; confirm all three fields (Spec, Runtime, Code) are non-empty before proceeding
+- [x] 1.1 写迁移 SQL 的**冲突检测查询**：列出 `expense_records` 中同 `(family_id, expense_period, minor_category_id)` 而币种不同的行；在真实库上跑一遍并记录结果
+- [x] 1.2 写迁移 SQL：`DROP INDEX uk_period_category` 并以 `(family_id, expense_period, minor_category_id, currency)` 四列重建；脚本在检测到冲突行时中止而非自动合并
+- [x] 1.3 RED — 写 `ExpenseDetailRecordTest`：断言实体可持有负 `amount`、`currency` 非空、`occurrence` 默认 1
+- [x] 1.4 GREEN — 新建 `ExpenseDetailRecord` 实体（含 `source_hash`、`occurrence`、`manually_edited`、`txn_date`、`currency`、`description`、`source`、`account`）与四个索引声明
+- [x] 1.5 更新 `ExpenseRecord` 实体的 `@UniqueConstraint` 加入 `currency`，与 1.2 的迁移保持一致
+- [x] 1.6 新建 `ExpenseDetailRecordRepository`：按期间、按哈希、按筛选分页查询；所有查询指名列，不用 `SELECT *`
+- [x] 1.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-1.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
 
 ## 2. 删除策略加类型维度
 
@@ -23,12 +23,13 @@
 - **Code**: D4 不保留两参数旧重载（留着就等于留一条默认绕过的路，且编译期才能保证 6 个调用点都改到）；留痕用结构化日志不建审计表 —— 本项目没有审计基础设施，为一个开关单建表是过度设计
 - **Threshold**: 80
 
-- [ ] 2.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-2.md with the ### Contract block above
-- [ ] 2.1 RED — 写 `DataProtectionServiceTest`：`is_protected` 家庭下删手工聚合行被拒、删 `EXPENSE_DETAIL` 放行、未声明类型被拒
-- [ ] 2.2 GREEN — 新增 `ProtectedDataType` 枚举（含 `deletableWhenProtected`），改 `validateDeleteOperation` 签名为三参数，**删除**两参数重载
-- [ ] 2.3 修 6 个调用点（`AssetService` ×2、`ExpenseService`、`IncomeService`、`LiabilityService` ×2）显式传各自类型；编译通过即证明无遗漏
-- [ ] 2.4 GREEN — 例外命中时输出结构化日志（family、period、count、operator）
-- [ ] 2.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-2.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 2.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-2.md with the ### Contract block above
+- [x] 2.1 RED — 写 `DataProtectionServiceTest`：`is_protected` 家庭下删手工聚合行被拒、删 `EXPENSE_DETAIL` 放行、未声明类型被拒
+- [x] 2.2 GREEN — 新增 `ProtectedDataType` 枚举（含 `deletableWhenProtected`），改 `validateDeleteOperation` 签名为三参数，**删除**两参数重载
+- [x] 2.3 修 6 个调用点（`AssetService` ×2、`ExpenseService`、`IncomeService`、`LiabilityService` ×2）显式传各自类型；编译通过即证明无遗漏
+- [x] 2.4 GREEN — 例外命中时输出结构化日志（family、period、count、operator）
+- [x] 2.F1 FIX — 把例外留痕拆成「准予」（删除前，intendedCount）与「已删除」（提交后，actualCount），避免失败/回滚后仍留下一条宣称删过的记录
+- [x] 2.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-2.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
 
 ## 3. 明细服务 — 聚合重算、CRUD、期间三态
 
@@ -38,19 +39,19 @@
 - **Code**: D3 同步同事务按期间粒度重算，批量导入在整批写完后重算一次而非每笔一次（327 笔逐笔触发会是 327 次分组求和）；D6 折算逐笔调 `ExchangeRateService.getExchangeRate(currency, txnDate)`，每条一次（该服务有内部缓存），**禁止**注入 `ExchangeRateRepository`；构造器注入，不出现静态调用与业务逻辑内 `new`
 - **Threshold**: 80
 
-- [ ] 3.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-3.md with the ### Contract block above
-- [ ] 3.1 Invoke superpowers:test-driven-development to scaffold tests for the new `ExpenseDetailService` module
-- [ ] 3.2 RED — 重算：改一笔明细的分类后，两个小类的聚合各自增减且总和不变
-- [ ] 3.3 GREEN — `recalculateAggregate(familyId, period)`：按 `(minor_category_id, currency)` 分组求和 upsert，并清零/移除本次分组中不再出现的派生行
-- [ ] 3.4 RED — 混合币种：20 笔 USD + 1 笔 `CNY ¥2000` 聚合为两行，CNY 行以原币种 `2000` 入库
-- [ ] 3.5 GREEN — 分组键含 `currency`；**明确子任务**：凡需要跨币种相加的场合（如序列总额），先逐条用 `ExchangeRateService.getExchangeRate(currency, txnDate)` 取汇率乘算为 USD 再求和，绝不直接相加 `amount`
-- [ ] 3.6 RED — 空数据：某小类最后一笔被删后聚合归零而非保留旧值；整期无明细时不抛异常
-- [ ] 3.7 GREEN — 删除路径调用 2.2 的三参数 `validateDeleteOperation` 并触发重算
-- [ ] 3.8 RED — 期间三态：从未导入 / 有明细 / 曾导入但当前零笔，三者可区分
-- [ ] 3.9 GREEN — 期间状态查询（明细 `EXISTS` + 「曾导入」标记两者合判）
-- [ ] 3.10 RED — 手工笔：无 `source_hash`，重跑导入与强制重建后仍在
-- [ ] 3.11 GREEN — 手工新增/修改/删除；修改打 `manually_edited` 标记
-- [ ] 3.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-3.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 3.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-3.md with the ### Contract block above
+- [x] 3.1 Invoke superpowers:test-driven-development to scaffold tests for the new `ExpenseDetailService` module
+- [x] 3.2 RED — 重算：改一笔明细的分类后，两个小类的聚合各自增减且总和不变
+- [x] 3.3 GREEN — `recalculateAggregate(familyId, period)`：按 `(minor_category_id, currency)` 分组求和 upsert，并清零/移除本次分组中不再出现的派生行
+- [x] 3.4 RED — 混合币种：20 笔 USD + 1 笔 `CNY ¥2000` 聚合为两行，CNY 行以原币种 `2000` 入库
+- [x] 3.5 GREEN — 分组键含 `currency`；**明确子任务**：凡需要跨币种相加的场合（如序列总额），先逐条用 `ExchangeRateService.getExchangeRate(currency, txnDate)` 取汇率乘算为 USD 再求和，绝不直接相加 `amount`
+- [x] 3.6 RED — 空数据：某小类最后一笔被删后聚合归零而非保留旧值；整期无明细时不抛异常
+- [x] 3.7 GREEN — 删除路径调用 2.2 的三参数 `validateDeleteOperation` 并触发重算
+- [x] 3.8 RED — 期间三态：从未导入 / 有明细 / 曾导入但当前零笔，三者可区分
+- [x] 3.9 GREEN — 期间状态查询（明细 `EXISTS` + 「曾导入」标记两者合判）
+- [x] 3.10 RED — 手工笔：无 `source_hash`，重跑导入与强制重建后仍在
+- [x] 3.11 GREEN — 手工新增/修改/删除；修改打 `manually_edited` 标记
+- [x] 3.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-3.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
 
 ## 4. 明细 REST 端点
 
@@ -60,16 +61,30 @@
 - **Code**: 明细用**独立 DTO**，不复用 `BatchExpenseRecordRequest`（后者带 `@DecimalMin("0.01")`，会拒掉每一笔退款）；`familyId` 带 `@NotNull` 时客户端必须传 —— `@Valid` 在方法体之前执行，controller 的覆盖逻辑根本没机会运行；响应统一包成含 `success` 与 `data`/`error` 的 Map
 - **Threshold**: 80
 
-- [ ] 4.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-4.md with the ### Contract block above
-- [ ] 4.1 RED — 控制器测试：`POST /api/expenses/details/batch` 返回 200 且 body 含 `inserted`/`skipped`/`skippedRows`
-- [ ] 4.2 GREEN — 明细 DTO（允许负 `amount`，不带 `@DecimalMin`）+ 批量 upsert 端点；整批写完后调一次重算
-- [ ] 4.3 RED — 控制器测试：无 `Authorization` 头被拒；`familyId` 不属于该用户被拒
-- [ ] 4.4 GREEN — `GET /api/expenses/details` 分页查询端点，六个筛选维度 + 服务端默认分页
-- [ ] 4.5 GREEN — `POST`/`PUT`/`DELETE /api/expenses/details[/{id}]` 手工增删改端点
-- [ ] 4.6 RED — 强制重建：未带确认标志时拒绝执行，且响应先返回将被丢弃的手工改动清单
-- [ ] 4.7 GREEN — `POST /api/expenses/details/rebuild`，纯手工笔排除在重建范围外
-- [ ] 4.8 GREEN — `GET /api/expenses/details/period-status` 返回三态
-- [ ] 4.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-4.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 4.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-4.md with the ### Contract block above
+- [x] 4.1 RED — 控制器测试：`POST /api/expenses/details/batch` 返回 200 且 body 含 `inserted`/`skipped`/`skippedRows`
+- [x] 4.2 GREEN — 明细 DTO（允许负 `amount`，不带 `@DecimalMin`）+ 批量 upsert 端点；整批写完后调一次重算
+- [x] 4.3 RED — 控制器测试：无 `Authorization` 头被拒；`familyId` 不属于该用户被拒
+- [x] 4.4 GREEN — `GET /api/expenses/details` 分页查询端点，六个筛选维度 + 服务端默认分页
+- [x] 4.5 GREEN — `POST`/`PUT`/`DELETE /api/expenses/details[/{id}]` 手工增删改端点
+- [x] 4.6 RED — 强制重建：未带确认标志时拒绝执行，且响应先返回将被丢弃的手工改动清单
+- [x] 4.7 GREEN — `POST /api/expenses/details/rebuild`，纯手工笔排除在重建范围外
+- [x] 4.8 GREEN — `GET /api/expenses/details/period-status` 返回三态
+- [x] 4.9 RED/GREEN — 已接管期间拒绝走旧的聚合写入路径（`ExpenseService.updateExpenseRecord` / `batchSaveExpenseRecords` / `deleteExpenseRecord`）：否则有人仍能绕过明细直接改派生数字，「聚合 = 明细聚合」就被破坏且看不出来
+- [x] 4.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-4.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 4.F1 FIX — 分页响应回显请求的 size 而非服务端夹取后的值（GET /expenses/details）；加测试 size=500 时回显 200，或去掉夹取
+- [x] 4.F2 FIX — POST /expenses/details/rebuild 服务端强制先预览：要求回显手工改动笔数，或响应带回清单；加跳过预览的测试
+- [x] 4.F3 FIX — 契约与 spec 冲突：契约要求「越权 familyId 被拒」，spec 改为静默忽略。二选一修正（改契约或改为 403），并补外部 familyId 的控制器测试
+- [x] 4.F4 FIX — 手工新增 POST /expenses/details 加 @Valid 与校验 DTO（minorCategoryId/txnDate/amount/currency 必填），非法输入返回 400
+- [x] 4.F5 FIX — importDetails 的逐行 findBy 改为按期间一次查询后内存匹配（去掉 N+1）
+- [x] 4.F6 FIX — updateDetail 改用 majorCategoryOf，未知小类应明确失败而不是保留陈旧大类
+- [x] 4.F7 FIX — 补测试：batchSaveExpenseRecords 对已接管期间拒绝写入
+- [ ] 4.G1 FIX — importDetails 去掉逐行 findByFamilyIdAndSourceHashAndOccurrence，一次取回后内存匹配（即真正的 4.F5）；加单次读取的测试
+- [ ] 4.G2 FIX — previewRebuildLosses 与 manualEditCount 只统计 sourceHash 非空的导入笔，纯手工笔不进损失清单；加测试
+- [ ] 4.G3 FIX — 用真正调用 ExpenseService.batchSaveExpenseRecords 的测试替换 batchSavePathIsGuarded，并让测试名与所测一致
+- [ ] 4.G4 FIX — 补 GET /expenses/details?size=500 的控制器测试：回显 size 为 200
+- [ ] 4.G5 FIX — 把 forceRebuildPeriod 的 javadoc 挪回原位；删除未使用的 LocalDate import
+- [ ] 4.G6 FIX — 契约注明 acknowledgedManualEditCount 只是服务端护栏，列清单并确认的交互在前端组验收
 
 ## 5. 导入工具改推明细
 
