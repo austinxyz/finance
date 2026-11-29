@@ -20,6 +20,9 @@ public class BatchExpenseDetailResponse {
     private int inserted;
     private int updated;
 
+    /** 本次推送中不再出现、因而被清掉的导入笔数。 */
+    private int removed;
+
     /** 因为已被手工改动而保留原样、未被 CSV 覆盖的笔数。 */
     private int skipped;
 

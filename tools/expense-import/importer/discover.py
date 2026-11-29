@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .models import Txn
@@ -197,6 +197,8 @@ def discover(directory: Path) -> DiscoveryResult:
             continue
 
         parsed = parser.parse(path)
+        # 盖上文件名：明细去重的序号按文件计数，解析之后就无从知道一笔来自哪里。
+        parsed = [replace(t, source_file=path.name) for t in parsed]
         in_period = [t for t in parsed if t.period == period]
         sources.append(
             SourceResult(

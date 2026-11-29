@@ -132,3 +132,84 @@
     - "Test (MEDIUM): no service-level test for the page-size clamp (Math.min(size, 200) in ExpenseDetailService.search). The controller test mocks the service, so the clamp is unverified."
     - "Code (LOW, 4.G5 not applied): the forceRebuildPeriod javadoc (with @return) sits above the previewRebuildLosses javadoc at ExpenseDetailService ~lines 372-387, leaving an orphaned block. LocalDate import is still present."
     - "Spec (LOW, 4.G6 not applied): contract does not record that acknowledgedManualEditCount is a server-side guard against skipping the preview, not proof of human review. List-and-confirm UX belongs to the frontend group."
+
+- group: 5
+  attempt: 1
+  scores: {spec: 72, runtime: 90, code: 72}
+  total: 79
+  status: RETRY
+  severity_review: "Inline review (skeptical lens); no subagent dispatched. No CRITICAL or HIGH: no data loss by the code path, money totals verified, import works. Rebuild-before-push window is MEDIUM (CSV intact; plain rerun restores)."
+  verified:
+    - "Runtime: cd tools/expense-import && python -m pytest -q -> 248 passed, 30 subtests passed (226 existing + 22 new)"
+    - "Ordinal: prepare_details enumerates txns in the order given; discover() keeps per-file parse order (sorted file list, extend per file); classify and plan_write preserve order; fold_unknown preserves order. Order is not re-sorted between parse and payload."
+    - "Sign: payload amount = -txn.amount (expense positive, refund negative), consistent with models.Classified.counted_amount and write.aggregate_totals netting."
+    - "Filter: details_from_classified keeps Action.EXPENSE only; raises on EXPENSE without minor category. Other actions cannot leak."
+    - "Real data (2026-10, plan_write gates passed): 62 expense rows, 24 negative, detail sum 11463.97 = counted_amount sum 11463.97, zero (hash, occurrence) collisions. Claim verified."
+  findings:
+    - "Spec (MEDIUM): occurrence is counted across all files of the period, not per source file. discover() extends one list across files and prepare_details counts hash occurrences globally, so two files sharing source+account in one period would number continuously. Spec says 该来源文件内. No test covers cross-file ordinals."
+    - "Spec (MEDIUM): _confirm_rebuild branches on the losses list, not the count. If the server reports manualEditCount > 0 with an empty losses list, it prints 该期间没有手工改动 and then asks for confirmation. Spec: MUST list losses before executing."
+    - "Code (MEDIUM): _post calls rebuild_period (server deletes imported detail) before push_details. If the push fails, the period is left with zero imported rows and the aggregate is recomputed to zero until a rerun. CSV is intact, so recovery is a plain rerun, but no message tells the user that."
+    - "Code (MEDIUM): --rebuild without --post is silently ignored. main() returns at 'if not args.post' before _post, with no warning."
+    - "Test gap (MEDIUM): no tests for push_details / rebuild_preview / rebuild_period request shape, _post, _confirm_rebuild (input() path), or _report_detail_post. test_detail_from_classified.py docstring claims apiclient coverage it does not contain."
+    - "Code (LOW, dead code): run.py _report_post is unreferenced except by test_cli.py; reconcile and apply_plan are imported but unused in run.py. The aggregate write path is only reachable from tests. Spec keeps the aggregate endpoint for no-detail periods, but the importer no longer posts to it."
+    - "Code (LOW): _confirm_rebuild hardcodes '纯手工笔（人民币、现金）' as an example in the output, not derived from server data."
+  fix_tasks:
+    - "5.F1 FIX (MEDIUM, code) — --rebuild without --post must fail loudly (error exit) or print a warning; add a test."
+    - "5.F2 FIX (MEDIUM, code) — On push_details failure after rebuild_period, print an explicit recovery instruction (rerun without --rebuild) or move the rebuild and push into one server call; add a test that a failed push after rebuild reports recovery."
+    - "5.F3 FIX (MEDIUM, spec) — _confirm_rebuild: list losses based on the server manualEditCount, not only the losses array; if count > 0 and losses is empty, say the list could not be loaded and refuse to proceed. Add a test."
+    - "5.F4 FIX (MEDIUM, spec) — compute occurrence per (source file, hash), not per period. Thread the source file identity through Txn or the parse result; add a test with two files from one source in one period."
+    - "5.F5 FIX (MEDIUM, test) — add tests for push_details / rebuild_preview / rebuild_period request bodies (apiclient with a stub transport), _post exit codes, _confirm_rebuild (patch input), and _report_detail_post output. Correct the test_detail_from_classified docstring if the coverage is not added."
+    - "5.F6 FIX (LOW, cleanup) — remove unused reconcile/apply_plan imports from run.py; decide whether run._report_post and its test_cli.py test are deleted or kept with the aggregate path."
+    - "5.F7 FIX (LOW) — derive the manual-edit example text from server data or drop the hardcoded example."
+- group: 5
+  attempt: 2
+  scores: n/a (BLOCKED on HIGH, not scored)
+  total: n/a
+  status: RETRY
+  severity_review: "Inline review (skeptical lens); no subagent dispatched. One HIGH: ordinal scope reversed against the contract (D2 says per-file) and the amended spec rationale does not hold. Duplicates money when one account's transactions appear in two exports of the same period."
+  verified:
+    - "Runtime: cd tools/expense-import && python -m pytest -q -> 257 passed, 30 subtests passed. Attempt-1 F1 (--rebuild without --post), F2 (post-rebuild failure message), F3 (count-based loss check), F5 (tests for _post, _confirm_rebuild, push/rebuild request shape), F6 (unused reconcile/apply_plan imports removed) are present in code and covered by test_detail_api.py."
+    - "Repro: prepare_details on one Txn (SAMPLE, 2026-12-16, -5.00) passed as two overlapping exports of one account gives occurrence 1 and 2 when the lists are concatenated per period, and 1 and 1 when numbered per file. Per-period numbering pushes two rows and doubles the derived aggregate."
+    - "Rationale check: a date-range split puts all rows of one date in one file, so same-key groups get identical ordinals under either scope. The cited instability does not occur for that case. The only case where the scopes differ is overlap, where per-period is the wrong answer. Per-period ordinals also depend on the sorted file enumeration order in discover(), so adding a file can renumber rows, while per-file numbering does not."
+    - "Contract: contracts/group-5.md states 序号 MUST 按文件内出现次序计算 and Code criterion D2 says 在 Python 侧按文件内出现次序计算. The implementation and the amended spec both move away from it. The contract was not amended."
+  findings:
+    - "Spec/Code (HIGH): occurrence is period-scoped (run.py feeds all discover() transactions to details_from_classified -> prepare_details). Contract requires per-file. Overlapping exports of one account double-count. The spec rewrite to 该期间内 is a convenient rewrite, not a sound one. See repro above."
+    - "Code (MEDIUM): rebuild_period sits outside the push try. An OSError or ApiError from the rebuild request (e.g. timeout after the server committed the delete) produces no recovery message. OSError is not caught by the outer except in _post, so it escapes as a traceback."
+    - "Code/Spec (MEDIUM): push is upsert-only. A detail row that disappears from the CSVs (for example a rule changed to IGNORE) stays in the table and keeps counting toward the derived aggregate. The push output does not report it. Only --rebuild clears it, and the output never says so."
+    - "Code (LOW): _confirm_rebuild prints 没有手工改动 when count is 0 even if losses is non-empty. input() raises an uncaught EOFError on non-interactive stdin."
+  fix_tasks:
+    - "5.G1 FIX (HIGH, code+spec) — restore per-file occurrence numbering as the contract requires (D2). Revert the 该期间内 rewrite in specs/expense-import/spec.md, or amend the contract first and re-run review. Add a test: the same transaction in two files of one source and one period yields a single row. Keep 5.F4 in tasks.md unticked until this lands."
+    - "5.G2 FIX (MEDIUM, code) — wrap the rebuild_period call so a failure after the request is sent emits the same recovery guidance as a push failure, and catch OSError there. Add a test."
+    - "5.G3 FIX (MEDIUM, code/spec) — report detail rows present remotely but absent from this push, and say that only --rebuild removes them. Or specify the deletion semantics explicitly. Add a test."
+    - "5.G4 FIX (LOW, code) — _confirm_rebuild: branch on losses being non-empty as well as count. Handle EOFError from input() as a cancel."
+- group: 5 / attempt: 3 / scores: Spec 80, Runtime 95, Code 82 / total: 86 / status: PASS
+  severity_review: "Skeptical external review (inline, no subagent). No CRITICAL or HIGH. The stale-removal path was checked hardest; it is not data loss in any way a re-run cannot repair."
+  verified:
+    - "Runtime: cd tools/expense-import && python -m pytest -q -> 260 passed, 30 subtests passed (226 existing + 34 new)."
+    - "Runtime: backend targeted mvn -o test (ExpenseDetailServiceTest, ExpenseDetailControllerTest) -> surefire reports: ServiceTest 41/41, ControllerTest 15/15, 0 failures, 0 errors. Full suite not run; its 18 pre-existing failures excluded per brief."
+    - "Per-file ordinal (D2) restored: detail.py keys the counter on (source_file, source_hash); discover.py stamps source_file; spec text reads 单个文件. Three tests assert [1,1] across two files, [1,2] within one file, and the restart per file."
+    - "Controller/DTO constructor order matches: DTO is (inserted, updated, removed, skipped, skippedRows); controller passes the same order; ImportDetailResult record is (inserted, updated, skipped, removed, skippedRows) and the controller reads by name. The earlier skipped-vs-removed mismatch is fixed."
+    - "Stale removal scope: query is findByFamilyIdAndExpensePeriod (family and period scoped). Null-hash rows are excluded from existingByIdentity, so manual rows can never be stale. manuallyEdited rows are filtered out. Manual create forces sourceHash=null; the batch DTO requires non-blank sourceHash, so no imported row can lack a hash. Deletion runs inside the same @Transactional as the upsert and recalc."
+  stale_removal_answers:
+    - "Other family's data: cannot be touched. Query and identity map are family-scoped."
+    - "Manual or manually-edited rows: cannot be deleted. Filters are present in code and covered by importKeepsManualAndEditedRowsThatAreNotInTheCsv."
+    - "Only rows with a source hash: yes, by the existingByIdentity filter."
+    - "Half-sent batch: transport truncation cannot half-apply. The body must parse and the whole call is one transaction, so a cut-off request fails and rolls back. A semantically partial batch IS authoritative: every imported non-edited row absent from the request is deleted. So a client that sends a subset WOULD delete the unsent half. Reachable paths: (a) --allow-missing-sources, which lets plan_write proceed without a source's CSV and deletes that source's imported rows for the month; (b) a CSV that parses but is truncated, which no gate detects (parser behaviour not verified). Both self-heal on the next full run, and manual edits survive."
+    - "Empty batch: the DTO rejects details with @Size(min=1), so an empty push cannot wipe a period."
+    - "Protection: EXPENSE_DETAIL is deletable-when-protected, so the stale path does not bypass protection. It is untraced (no DeleteTrace, log.info only)."
+  findings:
+    - "Code/Spec (MEDIUM): --allow-missing-sources now deletes the missing source's imported rows for the month. The waiver text says only '总额偏小' and the disclosure prints after the deletion. Fix: name the deletion in the gate message and the waiver output, before any write."
+    - "Spec (MEDIUM): rebuild requires 'more than one confirmation'. The code has one human confirmation (retype period). The server count echo is supplied by the client from the preview and is not a user confirmation. The scenario also asks for an explicit count of the pure-manual rows outside the rebuild; the code gives a generic sentence with no count."
+    - "Code (LOW): _confirm_rebuild branches only on count. count=0 with non-empty losses prints 没有手工改动 and the losses are not shown. Not reachable from the real server (it reports count=len(losses)); the server also rejects a count mismatch, so no data risk."
+    - "Code (LOW): stale deletion is untraced (no DeleteTrace). Spec migration text names the DataProtection policy for derived rows, and the code uses EXPENSE_DETAIL instead. Behaviour is allowed, provenance is thinner than the protected-delete path."
+    - "Test (LOW): stale removal is verified with mocks only; no DB-backed test covers the deleteAll-then-recalc sequence. No test covers --rebuild without --post (F1). Rebuild-path request bodies (F5) are only partly covered."
+    - "Out of group scope (pre-existing, not in the staged diff): recalculateAggregate zeroes non-derived legacy aggregate rows in detail-backed periods and sets derived=true. This overwrites hand-entered EXPENSE_RECORD amounts, which the spec says must not be deleted. Track separately."
+  fix_tasks:
+    - "5.F1 residue (LOW) — add a test that main() with --rebuild and no --post returns 1 and makes no client call."
+    - "5.F3 residue (MEDIUM) — refuse, not warn, when the server count is > 0 but the loss list is incomplete."
+    - "5.F5 residue (LOW) — stub-transport tests for push_details, rebuild_preview and rebuild_period request bodies; test the removed count line in _report_detail_post."
+    - "5.F6 residue (LOW) — _report_post is dead in run.py and kept only by test_cli.py; record the decision or delete it."
+    - "5.G4 residue (LOW) — branch on losses being non-empty as well as count."
+    - "5.H2 FIX (MEDIUM, spec) — name the stale deletion in the --allow-missing-sources gate and waiver messages before writing; or require explicit confirmation for it."
+    - "5.H3 FIX (MEDIUM, spec) — rebuild: require a second user confirmation, and state the pure-manual row count in the output."
+    - "5.H4 (out of scope, track separately) — recalculateAggregate zeroes hand-entered EXPENSE_RECORD rows in detail-backed periods; conflicts with the spec's no-delete rule for manual aggregates."

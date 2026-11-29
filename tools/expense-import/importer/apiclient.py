@@ -217,6 +217,50 @@ class FinanceApiClient:
             self._headers(),
         )
 
+    def push_details(self, period: str, details: list[dict]) -> dict:
+        """推送逐笔明细，按 (来源哈希, 序号) upsert。
+
+        响应里的 ``skipped`` / ``skippedRows`` 由服务端给出 —— 哪些笔被人改过
+        只有库里知道，这边推完之后无从推断。
+        """
+        if self._family_id is None:
+            raise ApiError("尚未取得 family id —— 调用 push_details 前必须先 load_family_id()")
+        return self._request(
+            "POST",
+            "/expenses/details/batch",
+            {
+                "familyId": self._family_id,
+                "expensePeriod": period,
+                "details": details,
+            },
+            self._headers(),
+        )
+
+    def rebuild_preview(self, period: str) -> dict:
+        """重建将丢弃的手工改动清单。重建前必须先拿到它。"""
+        return self._request(
+            "GET",
+            f"/expenses/details/rebuild-preview?period={period}",
+            None,
+            self._headers(),
+        )
+
+    def rebuild_period(self, period: str, acknowledged_manual_edits: int) -> dict:
+        """强制重建。两道确认：期间回显 + 将丢弃的手工改动笔数。"""
+        if self._family_id is None:
+            raise ApiError("尚未取得 family id —— 调用 rebuild_period 前必须先 load_family_id()")
+        return self._request(
+            "POST",
+            "/expenses/details/rebuild",
+            {
+                "familyId": self._family_id,
+                "expensePeriod": period,
+                "confirmedPeriod": period,
+                "acknowledgedManualEditCount": acknowledged_manual_edits,
+            },
+            self._headers(),
+        )
+
     def delete_record(self, record_id: int) -> dict:
         return self._request(
             "DELETE", f"/expenses/records/{record_id}", None, self._headers()

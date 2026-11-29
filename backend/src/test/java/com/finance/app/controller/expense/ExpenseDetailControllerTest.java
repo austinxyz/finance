@@ -61,7 +61,7 @@ class ExpenseDetailControllerTest {
         skippedRow.setOccurrence(1);
         skippedRow.setDescription("SAMPLE VALLEY HIGH SCH");
         when(detailService.importDetails(eq(FAMILY), eq("2026-12"), anyList(), eq(USER)))
-            .thenReturn(new ImportDetailResult(2, 1, 1, List.of(skippedRow)));
+            .thenReturn(new ImportDetailResult(2, 1, 1, 0, List.of(skippedRow)));
 
         Map<String, Object> body = Map.of(
             "familyId", FAMILY,
@@ -92,7 +92,7 @@ class ExpenseDetailControllerTest {
     void batchAcceptsNegativeAmounts() throws Exception {
         givenAuthenticated();
         when(detailService.importDetails(any(), any(), anyList(), any()))
-            .thenReturn(new ImportDetailResult(1, 0, 0, List.of()));
+            .thenReturn(new ImportDetailResult(1, 0, 0, 0, List.of()));
 
         Map<String, Object> body = Map.of(
             "familyId", FAMILY,

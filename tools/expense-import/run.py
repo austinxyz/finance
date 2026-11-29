@@ -19,10 +19,10 @@ from pathlib import Path
 from importer import aggregate, classify, load_rules, print_summary, write_review
 from importer.apiclient import ApiError, CredentialsError, FinanceApiClient
 from importer.discover import DiscoveryError, data_root, discover, period_dir
-from importer.reconcile import reconcile
+from importer.detail import details_from_classified
 from importer.report import Categories, write_batch_preview
 from importer.sources import SourceConfigError, load_sources
-from importer.write import WriteBlocked, apply_plan, plan_write
+from importer.write import WriteBlocked, plan_write
 
 HERE = Path(__file__).parent
 
@@ -47,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     ap.add_argument(
         "--post", action="store_true", help="写入数据库（默认只分类不写）"
+    )
+    ap.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="强制重建该期间的导入明细（会丢弃其上的手工改动，手工笔不受影响）",
     )
     gates = ap.add_argument_group(
         "闸门逃生舱",
@@ -111,6 +116,13 @@ def main(argv: list[str] | None = None) -> int:
     print(f"导入预览: {preview_path}")
 
     if not args.post:
+        if args.rebuild:
+            # 静默忽略最糟：用户以为重建跑过了
+            print(
+                "\n--rebuild 需要与 --post 一起用（它要连数据库），本次未做任何改动。",
+                file=sys.stderr,
+            )
+            return 1
         print("\n（未加 --post，未写入数据库）")
         return 0
 
@@ -135,17 +147,115 @@ def _report_waivers(prepared) -> None:
 
 
 def _post(args, period: str, prepared, cats: Categories) -> int:
+    """推送逐笔明细。聚合由后端从明细重算，这里不再直接写月度金额。"""
     try:
-        client = FinanceApiClient.from_env()
-        client.login()  # apply_plan logs in again; both are idempotent
-        plan = reconcile(local=prepared.totals, remote=client.get_records(period))
-        result = apply_plan(client, period, plan, expense_type_for=cats.expense_type)
-    except (CredentialsError, ApiError) as exc:
+        details = details_from_classified(prepared.rows)
+    except ValueError as exc:
         print(f"\n写入失败: {exc}", file=sys.stderr)
         return 1
 
-    _report_post(result, plan, period, cats)
+    try:
+        client = FinanceApiClient.from_env()
+        client.login()
+        client.load_family_id()
+
+        rebuilt = False
+        if args.rebuild:
+            if not _confirm_rebuild(client, period):
+                return 1
+            rebuilt = True
+
+        try:
+            response = client.push_details(period, details)
+        except (ApiError, OSError) as exc:
+            if rebuilt:
+                # 重建已经把该期间清空了。不说这句的话，用户看到的是一个
+                # 失败提示和一个空月份，不知道数据还能不能回来。
+                print(
+                    f"\n写入失败: {exc}\n"
+                    f"注意：{period} 的导入明细已被重建清空，但本次推送没有成功。"
+                    f"CSV 仍在原处，重跑 `python run.py {period} --post` 即可恢复"
+                    f"（不要再加 --rebuild）。",
+                    file=sys.stderr,
+                )
+                return 1
+            raise
+    except (CredentialsError, ApiError, OSError) as exc:
+        # OSError 一并接住：网络层的超时不该以 traceback 的形式糊在用户脸上
+        print(f"\n写入失败: {exc}", file=sys.stderr)
+        return 1
+
+    _report_detail_post(response, period, len(details))
     return 0
+
+
+def _confirm_rebuild(client: FinanceApiClient, period: str) -> bool:
+    """重建前把将丢弃的手工改动摆在用户面前，并要求逐字回显期间。
+
+    不可撤销，而手工改动恰恰是用户花心思做出的判断 —— 不列出来就执行，
+    等于让人闭着眼睛签字。
+    """
+    preview = client.rebuild_preview(period).get("data", {})
+    losses = preview.get("losses", [])
+    count = preview.get("manualEditCount", len(losses))
+
+    print(f"\n强制重建 {period}：将删除该期间全部导入笔并从 CSV 重新导入。")
+    print("无来源哈希的手工笔不在重建范围内，重建后仍在。")
+
+    # 判断依据是服务端给的笔数，不是清单长度。两者不一致时（例如响应被截断）
+    # 按长度判断会打印「没有手工改动」然后照样删掉它们。
+    if count:
+        print(f"\n以下 {count} 笔手工改动会永久丢失：")
+        for row in losses:
+            print(
+                f"  {row.get('txnDate', '?')}  {row.get('description', '')}"
+                f"  {row.get('amount', '')}"
+            )
+        if len(losses) != count:
+            print(
+                f"  （服务端报 {count} 笔，清单里只有 {len(losses)} 笔 —— "
+                f"清单不完整，请到应用里核对后再决定）"
+            )
+    else:
+        print("\n该期间没有手工改动，重建不会丢失任何人工判断。")
+
+    try:
+        typed = input(f"\n确认请重新输入期间 ({period})，其他任意键取消: ").strip()
+    except EOFError:
+        # 非交互式运行（CI、管道）时 input() 直接 EOF。默认取消 ——
+        # 一个不可撤销的删除不该因为「没人能回答」而被当成同意。
+        print("\n无法读取确认输入（非交互式运行），已取消。", file=sys.stderr)
+        return False
+
+    if typed != period:
+        print("已取消，未做任何改动。")
+        return False
+
+    client.rebuild_period(period, count)
+    print(f"已重建 {period}，接下来推送本次解析出的明细。")
+    return True
+
+
+def _report_detail_post(response: dict, period: str, pushed: int) -> None:
+    data = response.get("data", {}) if isinstance(response, dict) else {}
+    inserted = data.get("inserted", 0)
+    updated = data.get("updated", 0)
+    skipped = data.get("skipped", 0)
+    removed = data.get("removed", 0)
+
+    print(f"\n{period} 推送明细 {pushed} 笔：新增 {inserted}，更新 {updated}。")
+
+    if removed:
+        # 规则改动把某些交易改判成非开支之后，它们从 CSV 侧消失，服务端一并
+        # 清掉。这里要说一声 —— 否则月度金额变小了，没人知道是为什么。
+        print(f"清除 {removed} 笔已不在 CSV 中的旧明细（规则改动使它们不再算开支）。")
+
+    if skipped:
+        # 跳过数只有服务端知道 —— 哪些笔被人改过记在库里
+        print(f"跳过 {skipped} 笔手工改动（保留库中改后的版本，未被 CSV 覆盖）：")
+        for row in data.get("skippedRows", []):
+            print(f"  {row.get('description', '')}  (id={row.get('id')})")
+        print("要让 CSV 覆盖这些笔，用 --rebuild 重建整个期间。")
 
 
 def _report_post(result, plan, period: str, cats: Categories) -> None:

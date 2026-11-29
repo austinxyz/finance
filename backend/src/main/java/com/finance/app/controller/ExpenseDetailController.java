@@ -63,7 +63,8 @@ public class ExpenseDetailController {
                     familyId, request.getExpensePeriod(), incoming, userId);
 
             BatchExpenseDetailResponse payload = new BatchExpenseDetailResponse(
-                    result.inserted(), result.updated(), result.skipped(),
+                    // 顺序跟着 DTO 的字段声明走：inserted, updated, removed, skipped
+                    result.inserted(), result.updated(), result.removed(), result.skipped(),
                     result.skippedRows().stream()
                             .map(r -> new BatchExpenseDetailResponse.SkippedRow(
                                     r.getId(), r.getSourceHash(), r.getOccurrence(), r.getDescription()))

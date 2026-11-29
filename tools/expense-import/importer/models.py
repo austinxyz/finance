@@ -37,6 +37,14 @@ class Txn:
     description: str
     amount: Decimal
     raw_type: str = ""   # institution's own type code, e.g. "LOAN_PMT"
+    # Every parser yields USD today, but the field has to exist: a manually
+    # entered CNY expense has nowhere to put its currency without it, and the
+    # backend stores detail in the original currency.
+    currency: str = "USD"
+    #: Which file this row was parsed from. Scopes the dedup ordinal: two
+    #: overlapping exports of the same account both number their copy of a
+    #: transaction 1, so the copies collapse instead of double-counting.
+    source_file: str = ""
 
     @property
     def period(self) -> str:

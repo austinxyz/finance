@@ -119,7 +119,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("改一笔明细的分类后，两个小类的聚合各自增减，总和不变")
     void recalculateShiftsAmountBetweenCategoriesKeepingTotal() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         // Given — 原本 食/饮食(67) 两笔共 $364.92；其中 $280.80 那笔改挂 子女/学费(82)
         givenMinorCategories(67L, 82L);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
@@ -142,7 +141,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("退款应该在小类内对冲，聚合可以为负")
     void refundsNetWithinCategoryAndMayGoNegative() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         // Given — 某小类当期只有一笔退款
         givenMinorCategories(70L);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
@@ -161,7 +159,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("混合币种应该生成两行，人民币以原币种入库不折算")
     void mixedCurrencyProducesOneRowPerCurrency() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         // Given — 同一小类 20 笔 USD 合计 $100，外加一笔 CNY ¥2000
         givenMinorCategories(67L);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
@@ -183,7 +180,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("聚合写入不应该调用汇率服务 —— 折算属于读侧")
     void recalculateMustNotConvertCurrency() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         givenMinorCategories(67L);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
             detail(1L, 67L, "2000.00", "CNY")));
@@ -217,7 +213,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("某小类最后一笔被删后，它的聚合应该归零而不是保留旧值")
     void aggregateGoesToZeroWhenLastDetailRemoved() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         // Given — 库里还留着上一轮的 娱乐/娱乐健身(91) $500，本次明细里已经没有它
         givenMinorCategories(67L);
         ExpenseRecord stale = aggregate(91L, "USD", "500.00", true);
@@ -236,7 +231,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("整期没有明细时重算不应该抛异常")
     void recalculateOnEmptyPeriodDoesNotThrow() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
         when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
 
@@ -296,7 +290,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("有明细的期间应该返回 HAS_DETAIL")
     void periodWithDetailReportsHasDetail() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         when(detailRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
 
         assertEquals(PeriodDetailStatus.HAS_DETAIL, service.getPeriodStatus(FAMILY, PERIOD));
@@ -317,8 +310,8 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("手工新增的笔不应该有来源哈希")
     void manuallyCreatedDetailHasNoSourceHash() {
-        givenMinorCategories(67L);
         when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
+        givenMinorCategories(67L);
         when(detailRepository.save(any(ExpenseDetailRecord.class)))
             .thenAnswer(inv -> inv.getArgument(0));
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
@@ -373,7 +366,6 @@ class ExpenseDetailServiceTest {
     void recalculateMustNotZeroManualAggregateRows() {
         // Given — 2024-06 是启用明细之前的期间，这是其中两行手输值。
         // 手输的孤本没有任何东西能重新生成，归零就是永久丢失。
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(false);
         ExpenseRecord manualA = aggregate(67L, "USD", "1200.00", false);
         ExpenseRecord manualB = aggregate(91L, "USD", "500.00", false);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
@@ -391,7 +383,6 @@ class ExpenseDetailServiceTest {
     @Test
     @DisplayName("重算写出的聚合行应该标记为派生")
     void recalculatedRowsAreMarkedDerived() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         givenMinorCategories(67L);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
             detail(1L, 67L, "84.12", "USD")));
@@ -536,13 +527,12 @@ class ExpenseDetailServiceTest {
     // ============ 已接管期间里的遗留行 ============
 
     @Test
-    @DisplayName("已接管的期间里，没有明细支撑的遗留行也必须归零 —— 不论 derived 标志")
-    void detailBackedPeriodZeroesLegacyRowsToo() {
+    @DisplayName("已接管的期间里，手输的遗留行不得被归零")
+    void detailBackedPeriodLeavesLegacyHandEnteredRowsAlone() {
         // Given — 这个期间在首次导入之前有手输聚合（derived=false，生产库里现存行
         // 全是这样）。导入之后它已由明细接管，C1 对整个期间生效：
         // 任何无明细支撑的行都不能留着旧值。
         givenMinorCategories(67L);
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
         ExpenseRecord legacy = aggregate(91L, "USD", "500.00", false);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
             detail(1L, 67L, "84.12", "USD")));
@@ -551,24 +541,24 @@ class ExpenseDetailServiceTest {
 
         service.recalculateAggregate(FAMILY, PERIOD);
 
-        assertEquals(0, BigDecimal.ZERO.compareTo(legacy.getAmount()),
-            "已接管期间的遗留行应归零，实际: " + legacy.getAmount());
+        assertEquals(0, new BigDecimal("500.00").compareTo(legacy.getAmount()),
+            "手输的遗留行不归重算管，实际: " + legacy.getAmount());
     }
 
     @Test
-    @DisplayName("已接管的期间被删空后，遗留行同样不得沿用删除前的值")
-    void emptiedDetailBackedPeriodZeroesEverything() {
-        when(importStateRepository.existsByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(true);
-        ExpenseRecord legacy = aggregate(91L, "USD", "500.00", false);
+    @DisplayName("期间被删空后，派生行归零；手输的遗留行保持不动")
+    void emptiedPeriodZeroesDerivedRowsOnly() {
+        ExpenseRecord handEntered = aggregate(91L, "USD", "500.00", false);
         ExpenseRecord derived = aggregate(67L, "USD", "84.12", true);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
         when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
-            .thenReturn(List.of(legacy, derived));
+            .thenReturn(List.of(handEntered, derived));
 
         service.recalculateAggregate(FAMILY, PERIOD);
 
-        assertEquals(0, BigDecimal.ZERO.compareTo(legacy.getAmount()));
-        assertEquals(0, BigDecimal.ZERO.compareTo(derived.getAmount()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(derived.getAmount()), "派生行应归零");
+        assertEquals(0, new BigDecimal("500.00").compareTo(handEntered.getAmount()),
+            "手输行不归重算管，必须原样保留");
     }
 
     // ============ 强制重建的确认闸门 ============
@@ -787,5 +777,92 @@ class ExpenseDetailServiceTest {
         // 一个月几百笔时，逐行 findBy 就是几百次往返
         verify(detailRepository, never())
             .findByFamilyIdAndSourceHashAndOccurrence(any(), any(), any());
+    }
+
+    // ============ 陈旧明细 ============
+
+    @Test
+    @DisplayName("本次 CSV 里没有的导入笔应该被清掉 —— 否则它继续计入聚合")
+    void importRemovesRowsNoLongerInTheCsv() {
+        // 规则从「餐饮」改成 IGNORE 之后，那笔交易不再出现在推送里。
+        // 不清掉的话它还躺在明细里，聚合照算，而且没有任何地方会提一句。
+        givenMinorCategoriesBatch(67L);
+        ExpenseDetailRecord stale = detail(9L, 67L, "50.00", "USD");
+        stale.setSourceHash("gone");
+        ExpenseDetailRecord kept = detail(1L, 67L, "10.00", "USD");
+        kept.setSourceHash("h1");
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(stale, kept), List.of());
+        when(detailRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+        when(importStateRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(Optional.empty());
+
+        ImportDetailResult result = service.importDetails(
+            FAMILY, PERIOD, List.of(detailWithHash(67L, "10.00", "h1")), USER);
+
+        verify(detailRepository).deleteAll(List.of(stale));
+        assertEquals(1, result.removed());
+    }
+
+    @Test
+    @DisplayName("手工笔和手工改动过的笔不算陈旧，不得被清掉")
+    void importKeepsManualAndEditedRowsThatAreNotInTheCsv() {
+        givenMinorCategoriesBatch(67L);
+        ExpenseDetailRecord manual = detail(8L, 67L, "2000.00", "CNY");
+        manual.setSourceHash(null);           // 纯手工笔：本来就不在 CSV 里
+        ExpenseDetailRecord edited = detail(9L, 82L, "280.80", "USD");
+        edited.setSourceHash("edited");
+        edited.setManuallyEdited(true);       // 人改过：不能因为规则变了就抹掉判断
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(manual, edited), List.of());
+        when(detailRepository.saveAll(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of());
+        when(importStateRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(Optional.empty());
+
+        ImportDetailResult result = service.importDetails(
+            FAMILY, PERIOD, List.of(detailWithHash(67L, "10.00", "h1")), USER);
+
+        verify(detailRepository, never()).deleteAll(any());
+        assertEquals(0, result.removed());
+    }
+
+    // ============ 导入不得抹掉 CSV 覆盖不到的手输值 ============
+
+    @Test
+    @DisplayName("已接管期间里，CSV 覆盖不到的币种手输值必须保留")
+    void detailBackedPeriodKeepsHandEnteredRowsInCurrenciesTheCsvCannotCover() {
+        // 真实数据：每个月的房贷都有一行 CNY 5798.47 和一行 USD 3408.81。
+        // CSV 只有 USD。若把「无明细支撑」一律归零，一次导入就会抹掉用户
+        // 十年的人民币记录 —— 而没有任何 CSV 能把它生成回来。
+        ExpenseRecord handEnteredCny = aggregate(84L, "CNY", "5798.47", false);
+        ExpenseRecord derivedUsd = aggregate(84L, "USD", "3408.81", true);
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
+            detail(1L, 84L, "3408.81", "USD")));
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(handEnteredCny, derivedUsd));
+
+        service.recalculateAggregate(FAMILY, PERIOD);
+
+        assertEquals(0, new BigDecimal("5798.47").compareTo(handEnteredCny.getAmount()),
+            "CSV 覆盖不到的手输人民币值被抹掉了，实际: " + handEnteredCny.getAmount());
+    }
+
+    @Test
+    @DisplayName("上一次导入留下的派生行，本次没有明细时应该归零")
+    void derivedRowsFromAPreviousImportAreStillZeroed() {
+        // 规则改动淘汰了某个小类 —— 这一行是上次重算写出来的，归它管。
+        givenMinorCategories(67L);
+        ExpenseRecord previouslyDerived = aggregate(91L, "USD", "500.00", true);
+        when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
+            detail(1L, 67L, "84.12", "USD")));
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(previouslyDerived));
+
+        service.recalculateAggregate(FAMILY, PERIOD);
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(previouslyDerived.getAmount()),
+            "派生行应归零，实际: " + previouslyDerived.getAmount());
     }
 }

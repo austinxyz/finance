@@ -97,19 +97,18 @@ public class ExpenseDetailService {
             toSave.add(row);
         }
 
-        // 本期明细里不再出现的旧行是否归零，取决于**这个期间**是否已由明细接管，
-        // 而不是取决于行上的 derived 标志。
+        // 只归零**派生行**，也就是之前由重算写出来的那些。
         //
-        // 未接管：整期的聚合都还是用户手输的孤本，一行都不能动。没有任何东西
-        // 能重新生成它们。
+        // 不能按「期间是否已接管」一刀切。真实数据里每个月的房贷都有一行
+        // CNY 5798.47 和一行 USD 3408.81，而 CSV 只有 USD —— 那行人民币是
+        // 用户手输的，没有任何 CSV 能把它生成回来。按期间一刀切的话，
+        // 一次导入就会把它连同十年的同类记录一起抹平。
         //
-        // 已接管：C1 对整个期间生效 —— 任何无明细支撑的行都不能留着旧值，
-        // 包括首次导入之前就躺在那里的遗留行（生产库里现存行的 derived 全是
-        // false，若按标志判断，这些行会变成永远清不掉的孤儿）。
-        boolean detailBacked = isDetailBacked(familyId, period);
-
+        // 也不能因此就不清理：规则改动淘汰掉的小类，其派生行必须归零，
+        // 否则库里留着一个没有交易支撑的数字。两者的界线正是 derived 标志：
+        // 这一行是不是重算写出来的，就归不归重算管。
         for (ExpenseRecord stale : existing.values()) {
-            if (!detailBacked) {
+            if (!Boolean.TRUE.equals(stale.getDerived())) {
                 continue;
             }
             if (BigDecimal.ZERO.compareTo(stale.getAmount()) == 0) {
@@ -333,13 +332,34 @@ public class ExpenseDetailService {
         }
 
         detailRepository.saveAll(toSave);
+
+        // 本次推送是该期间 CSV 的全貌。库里还留着、而这次没推上来的导入笔已经
+        // 不再是开支（通常是规则把它改判成 IGNORE 或 TRANSFER 了）—— 留着它
+        // 就是让一笔不算开支的交易继续计入聚合，而且没有任何地方会提一句。
+        //
+        // 两类不动：纯手工笔（本来就不来自 CSV），以及被人改过的笔
+        // （规则变了不该抹掉人的判断，要清只能走显式的强制重建）。
+        Set<String> incomingIdentities = incoming.stream()
+                .map(r -> r.getSourceHash() + "#" + r.getOccurrence())
+                .collect(Collectors.toSet());
+        List<ExpenseDetailRecord> stale = existingByIdentity.entrySet().stream()
+                .filter(e -> !incomingIdentities.contains(e.getKey()))
+                .map(Map.Entry::getValue)
+                .filter(d -> !Boolean.TRUE.equals(d.getManuallyEdited()))
+                .collect(Collectors.toList());
+
+        if (!stale.isEmpty()) {
+            log.info("期间 {} 有 {} 笔导入明细已不在 CSV 中，一并清除", period, stale.size());
+            detailRepository.deleteAll(stale);
+        }
+
         markPeriodImported(familyId, period);
         recalculateAggregate(familyId, period);
 
         if (!skipped.isEmpty()) {
             log.info("期间 {} 导入跳过 {} 笔手工改动", period, skipped.size());
         }
-        return new ImportDetailResult(inserted, updated, skipped.size(), skipped);
+        return new ImportDetailResult(inserted, updated, skipped.size(), stale.size(), skipped);
     }
 
     /**

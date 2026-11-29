@@ -94,15 +94,26 @@
 - **Code**: D2 序号在 **Python 侧**按文件内出现次序计算并随载荷推送 —— 后端看不到文件，只能按入库顺序算，而那正是重新下载 CSV 行序变化时会出错的方式；跳过计数只能由服务端返回，客户端不自行推断
 - **Threshold**: 80
 
-- [ ] 5.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-5.md with the ### Contract block above
-- [ ] 5.1 RED — `Txn` 加 `currency` 字段；解析器默认填 `USD`；既有解析器测试不回归
-- [ ] 5.2 GREEN — 实现 `Txn.currency`，各解析器按来源机构填值
-- [ ] 5.3 RED — 哈希+序号：同一文件内两笔 `2026-12-12 / SAMPLE CAFE / $18.00` 得到 `occurrence` 1 与 2；行序打乱后重算结果不变
-- [ ] 5.4 GREEN — 实现 `source_hash` 与文件内 `occurrence` 计算
-- [ ] 5.5 RED — `apiclient` 推送载荷为逐笔明细而非聚合；响应中的 `skipped` 被解析出来
-- [ ] 5.6 GREEN — `apiclient.push_details()` 打新端点；`run.py --post` 打印「跳过 N 笔手工改动」
-- [ ] 5.7 GREEN — `run.py` 增加 `--rebuild` 入口：先拉取并打印将被丢弃的手工改动清单，要求用户输入期间字符串确认
-- [ ] 5.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-5.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 5.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-5.md with the ### Contract block above
+- [x] 5.1 RED — `Txn` 加 `currency` 字段；解析器默认填 `USD`；既有解析器测试不回归
+- [x] 5.2 GREEN — 实现 `Txn.currency`，各解析器按来源机构填值
+- [x] 5.3 RED — 哈希+序号：同一文件内两笔 `2026-12-12 / SAMPLE CAFE / $18.00` 得到 `occurrence` 1 与 2；行序打乱后重算结果不变
+- [x] 5.4 GREEN — 实现 `source_hash` 与文件内 `occurrence` 计算
+- [x] 5.5 RED — `apiclient` 推送载荷为逐笔明细而非聚合；响应中的 `skipped` 被解析出来
+- [x] 5.6 GREEN — `apiclient.push_details()` 打新端点；`run.py --post` 打印「跳过 N 笔手工改动」
+- [x] 5.7 GREEN — `run.py` 增加 `--rebuild` 入口：先拉取并打印将被丢弃的手工改动清单，要求用户输入期间字符串确认
+- [x] 5.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-5.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [ ] 5.F1 FIX — --rebuild 不带 --post 时报错退出或打印警告；加测试
+- [x] 5.F2 FIX — rebuild 之后推送失败时打印恢复指引（去掉 --rebuild 重跑），或改为单次服务端调用；加测试
+- [ ] 5.F3 FIX — _confirm_rebuild 以服务端 manualEditCount 为准：计数 > 0 而清单为空时拒绝执行；加测试
+- [x] 5.F4 FIX — 序号改为按（来源文件，哈希）计算，而非按期间；加同一来源两个文件的测试
+- [ ] 5.F5 FIX — 补 push_details / rebuild_preview / rebuild_period 请求体、_post 退出码、_confirm_rebuild（patch input）、_report_detail_post 的测试
+- [ ] 5.F6 FIX — 删除 run.py 中未用的 reconcile / apply_plan 导入；决定 _report_post 及 test_cli 用例的去留
+- [x] 5.F7 FIX — 去掉 _confirm_rebuild 中硬编码的「纯手工笔（人民币、现金）」示例文字
+- [x] 5.G1 FIX — 序号恢复为按（来源文件，哈希）计算（契约 D2）；还原 spec 中「该期间内」改写；加同一来源两文件重叠导出的测试（HIGH）
+- [x] 5.G2 FIX — rebuild_period 请求失败时打印恢复指引，并捕获 OSError；加测试（MEDIUM）
+- [x] 5.G3 FIX — 推送报告「远端有、本次未出现」的明细笔数，并说明只有 --rebuild 能清除；或明确删除语义（MEDIUM）
+- [ ] 5.G4 FIX — _confirm_rebuild 同时判断 losses 非空；EOFError 视为取消（LOW）
 
 ## 6. 月度多序列分析端点
 
