@@ -1,5 +1,6 @@
 package com.finance.app.service.expense;
 
+import com.finance.app.model.ExpenseCategoryMajor;
 import com.finance.app.model.ExpenseCategoryMinor;
 import com.finance.app.model.ExpenseRecord;
 import com.finance.app.repository.AnnualExpenseSummaryRepository;
@@ -53,6 +54,20 @@ class ExpenseMonthlySeriesTest {
 
     // ============ fixtures ============
 
+    private static ExpenseCategoryMajor majorCat(long id, String name) {
+        ExpenseCategoryMajor m = new ExpenseCategoryMajor();
+        m.setId(id);
+        m.setName(name);
+        return m;
+    }
+
+    private static ExpenseCategoryMinor minorCat(long id, String name) {
+        ExpenseCategoryMinor m = new ExpenseCategoryMinor();
+        m.setId(id);
+        m.setName(name);
+        return m;
+    }
+
     private ExpenseRecord record(String period, Long minorId, Long majorId,
                                  String amount, String currency, String expenseType) {
         ExpenseRecord r = new ExpenseRecord();
@@ -76,7 +91,7 @@ class ExpenseMonthlySeriesTest {
     @Test
     @DisplayName("四条线应该在一次请求里全部返回")
     void returnsEverySelectedSeriesInOneCall() {
-        when(majorCategoryRepository.existsById(20L)).thenReturn(true);
+        when(majorCategoryRepository.findById(20L)).thenReturn(Optional.of(majorCat(20L, "住")));
         // 前端切换某条线的显隐不得触发重新查询，所以首次响应必须是完整的
         when(expenseRecordRepository.findByFamilyIdAndPeriodRange(FAMILY, "2026-01", "2026-02"))
             .thenReturn(List.of(
@@ -243,8 +258,8 @@ class ExpenseMonthlySeriesTest {
     @Test
     @DisplayName("勾选的小类应该各成一条线")
     void selectedMinorCategoriesEachGetTheirOwnSeries() {
-        when(minorCategoryRepository.existsById(67L)).thenReturn(true);
-        when(minorCategoryRepository.existsById(84L)).thenReturn(true);
+        when(minorCategoryRepository.findById(67L)).thenReturn(Optional.of(minorCat(67L, "饮食")));
+        when(minorCategoryRepository.findById(84L)).thenReturn(Optional.of(minorCat(84L, "租房还贷")));
         when(expenseRecordRepository.findByFamilyIdAndPeriodRange(FAMILY, "2026-01", "2026-01"))
             .thenReturn(List.of(
                 record("2026-01", 67L, 10L, "100.00", "USD", "FIXED_DAILY"),
@@ -306,7 +321,7 @@ class ExpenseMonthlySeriesTest {
     @Test
     @DisplayName("指向不存在的小类应该被拒绝，而不是画一条全零的假曲线")
     void nonexistentCategoryIdIsRejected() {
-        when(minorCategoryRepository.existsById(999L)).thenReturn(false);
+        when(minorCategoryRepository.findById(999L)).thenReturn(Optional.empty());
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
             () -> service.getMonthlySeries(new MonthlySeriesRequest(
@@ -338,7 +353,7 @@ class ExpenseMonthlySeriesTest {
     @Test
     @DisplayName("指向不存在的大类同样应该被拒绝")
     void nonexistentMajorCategoryIdIsRejected() {
-        when(majorCategoryRepository.existsById(888L)).thenReturn(false);
+        when(majorCategoryRepository.findById(888L)).thenReturn(Optional.empty());
 
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
             () -> service.getMonthlySeries(new MonthlySeriesRequest(
@@ -357,5 +372,43 @@ class ExpenseMonthlySeriesTest {
             FAMILY, "2026-01", "2026-01", "USD", List.of("TOTAL")));
 
         verifyNoInteractions(annualExpenseSummaryRepository);
+    }
+
+    // ============ 曲线名称 ============
+
+    @Test
+    @DisplayName("大类曲线的名称应该是大类名，不是 major:<id>")
+    void majorSeriesIsLabelledWithCategoryName() {
+        // 图例和汇总表直接显示服务端给的 label。回填 key 的话，用户看到的是
+        // 「major:1」—— 勾选框上明明写着「子女（大类）」，对不上。
+        ExpenseCategoryMajor m = new ExpenseCategoryMajor();
+        m.setId(1L);
+        m.setName("子女");
+        when(majorCategoryRepository.findById(1L)).thenReturn(Optional.of(m));
+        when(expenseRecordRepository.findByFamilyIdAndPeriodRange(FAMILY, "2026-01", "2026-01"))
+            .thenReturn(List.of(record("2026-01", 65L, 1L, "100.00", "USD", "FIXED_DAILY")));
+
+        MonthlySeriesResult result = service.getMonthlySeries(new MonthlySeriesRequest(
+            FAMILY, "2026-01", "2026-01", "USD", List.of("major:1")));
+
+        MonthlySeriesResult.Series s = result.series().get(0);
+        assertEquals("major:1", s.key(), "key 不变，前端靠它配色和切显隐");
+        assertEquals("子女", s.label());
+    }
+
+    @Test
+    @DisplayName("小类曲线的名称应该是小类名")
+    void minorSeriesIsLabelledWithCategoryName() {
+        ExpenseCategoryMinor mc = new ExpenseCategoryMinor();
+        mc.setId(84L);
+        mc.setName("租房还贷");
+        when(minorCategoryRepository.findById(84L)).thenReturn(Optional.of(mc));
+        when(expenseRecordRepository.findByFamilyIdAndPeriodRange(FAMILY, "2026-01", "2026-01"))
+            .thenReturn(List.of(record("2026-01", 84L, 20L, "3408.81", "USD", "LARGE_IRREGULAR")));
+
+        MonthlySeriesResult result = service.getMonthlySeries(new MonthlySeriesRequest(
+            FAMILY, "2026-01", "2026-01", "USD", List.of("minor:84")));
+
+        assertEquals("租房还贷", result.series().get(0).label());
     }
 }

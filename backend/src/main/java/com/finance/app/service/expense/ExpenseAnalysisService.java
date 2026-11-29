@@ -397,17 +397,21 @@ public class ExpenseAnalysisService {
         // 「这个分类这几个月没花钱」—— 比报错难发现得多。
         if (key.startsWith("major:")) {
             Long id = parseIdOrThrow(key);
-            if (!majorCategoryRepository.existsById(id)) {
-                throw new IllegalArgumentException("大类不存在: " + id + "（序列标识 " + key + "）");
-            }
-            return new SeriesSpec(key, key, r -> id.equals(r.getMajorCategoryId()));
+            // 取实体而不是 existsById：label 要的是分类名。回填 key 的话图例和
+            // 汇总表会显示「major:1」，而勾选框上写的是「子女（大类）」，对不上。
+            String name = majorCategoryRepository.findById(id)
+                    .map(ExpenseCategoryMajor::getName)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "大类不存在: " + id + "（序列标识 " + key + "）"));
+            return new SeriesSpec(key, name, r -> id.equals(r.getMajorCategoryId()));
         }
         if (key.startsWith("minor:")) {
             Long id = parseIdOrThrow(key);
-            if (!minorCategoryRepository.existsById(id)) {
-                throw new IllegalArgumentException("小类不存在: " + id + "（序列标识 " + key + "）");
-            }
-            return new SeriesSpec(key, key, r -> id.equals(r.getMinorCategoryId()));
+            String name = minorCategoryRepository.findById(id)
+                    .map(ExpenseCategoryMinor::getName)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "小类不存在: " + id + "（序列标识 " + key + "）"));
+            return new SeriesSpec(key, name, r -> id.equals(r.getMinorCategoryId()));
         }
         throw new IllegalArgumentException(
                 "无法识别的序列标识: " + key
