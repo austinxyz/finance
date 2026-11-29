@@ -248,6 +248,24 @@ const routes = [
         }
       },
       {
+        path: 'analysis/expense-detail',
+        name: 'ExpenseDetail',
+        component: () => import('../views/analysis/ExpenseDetail.vue'),
+        meta: {
+          title: '支出明细',
+          description: '逐笔查看、修改与手工补录支出明细'
+        }
+      },
+      {
+        path: 'analysis/expense-monthly-trend',
+        name: 'ExpenseMonthlyTrend',
+        component: () => import('../views/analysis/ExpenseMonthlyTrend.vue'),
+        meta: {
+          title: '月度支出趋势',
+          description: '月总支出、日常、不定期大项与任选分类的逐月对比'
+        }
+      },
+      {
         path: 'analysis/investment-annual',
         name: 'InvestmentAnalysis',
         component: () => import('../views/analysis/InvestmentAnalysis.vue'),

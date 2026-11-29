@@ -231,9 +231,16 @@
         v-if="selectedMinorCategoryId"
         class="bg-white rounded-lg shadow border border-gray-200 p-4"
       >
-        <h3 class="text-base font-semibold text-gray-900 mb-2">
-          {{ selectedMinorCategoryName }} - 月度趋势
-        </h3>
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <h3 class="text-base font-semibold text-gray-900">
+            {{ selectedMinorCategoryName }} - 月度趋势
+          </h3>
+          <router-link
+            :to="detailLink"
+            data-testid="drill-to-detail"
+            class="px-2 py-1 bg-white text-primary border border-primary/30 rounded hover:bg-primary/10 text-xs whitespace-nowrap"
+          >查看逐笔明细 →</router-link>
+        </div>
 
         <div class="grid grid-cols-3 gap-2 mb-3 text-xs">
           <div class="bg-gray-50 px-2 py-1.5 rounded">
@@ -603,6 +610,18 @@ export default {
         budgetAmount: budgetByMinorCategory[item.minorCategoryId] || 0
       }))
     }
+
+    // 跳到明细页，带上这个格子对应的期间与小类。
+    // 只有直接来自 expense_records 的格子才给这个入口 —— 含资产负债调整的
+    // 数值没有明细支撑，给了也只会得到一份对不上的清单。
+    const detailLink = computed(() => ({
+      path: '/analysis/expense-detail',
+      query: {
+        period: `${selectedYear.value}-01`,
+        minorCategoryId: selectedMinorCategoryId.value,
+        allPeriods: 'true'
+      }
+    }))
 
     // 选择小类
     const selectMinorCategory = async (item) => {

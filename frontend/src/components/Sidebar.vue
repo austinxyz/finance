@@ -245,6 +245,22 @@
             <span>支出年度趋势</span>
           </router-link>
           <router-link
+            to="/analysis/expense-monthly-trend"
+            class="nav-item"
+            :class="isActive('/analysis/expense-monthly-trend')"
+          >
+            <TrendingUp class="w-5 h-5" />
+            <span>月度支出趋势</span>
+          </router-link>
+          <router-link
+            to="/analysis/expense-detail"
+            class="nav-item"
+            :class="isActive('/analysis/expense-detail')"
+          >
+            <FileText class="w-5 h-5" />
+            <span>支出明细</span>
+          </router-link>
+          <router-link
             to="/analysis/income-annual"
             class="nav-item"
             :class="isActive('/analysis/income-annual')"

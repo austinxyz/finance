@@ -175,15 +175,18 @@
 - **Code**: D7 新建页面不改造 `analysis/trend`；C16 `All` 必须有分支，下游返回空列表会让 `v-if="xxx.length > 0"` 把整块图藏掉 —— 2026-11-02 刚在 `getAnnualCategoryTrend` 上发生过一次；Chart.js 实例在重绘前 `destroy()`；图注必须写明总支出为裸合计
 - **Threshold**: 70
 
-- [ ] 8.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-8.md with the ### Contract block above
-- [ ] 8.1 前端 API：增加 `getMonthlySeries(...)`
-- [ ] 8.2 MOCK — open docs/superpowers/specs/mocks/2026-11-29-expense-detail-and-monthly-trend-mocks.html#trend-desktop 与 #trend-mobile；记录四条线的配色 token、图例形态、统计表列头与图注逐字文案
-- [ ] 8.3 RED — vitest：断言关闭某条线后不发起新请求（mock 的 API 函数调用次数不变），且该线从图例变为划除态
-- [ ] 8.4 GREEN — 实现 `ExpenseMonthlyTrend.vue`（时间轴双模式、币种选择器含 `All`、曲线勾选、Chart.js 折线图、统计块、裸合计图注）
-- [ ] 8.5 VISUAL DIFF — 起 dev stack；访问趋势页；对照 mock 的 #trend-desktop 与 #trend-mobile 核对配色/图例/统计表/图注漂移并修正
-- [ ] 8.6 RED — vitest：币种切到 `All` 时图表仍渲染（回归 C16 那类「整块消失」）
-- [ ] 8.7 GREEN — 修正 `All` 相关的渲染路径
-- [ ] 8.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-8.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 70 → PASS; < 70 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 8.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-8.md with the ### Contract block above
+- [x] 8.1 前端 API：增加 `getMonthlySeries(...)`
+- [x] 8.2 MOCK — open docs/superpowers/specs/mocks/2026-11-29-expense-detail-and-monthly-trend-mocks.html#trend-desktop 与 #trend-mobile；记录四条线的配色 token、图例形态、统计表列头与图注逐字文案
+- [x] 8.3 RED — vitest：断言关闭某条线后不发起新请求（mock 的 API 函数调用次数不变），且该线从图例变为划除态
+- [x] 8.4 GREEN — 实现 `ExpenseMonthlyTrend.vue`（时间轴双模式、币种选择器含 `All`、曲线勾选、Chart.js 折线图、统计块、裸合计图注）
+- [x] 8.5 VISUAL DIFF — 起 dev stack；访问趋势页；对照 mock 的 #trend-desktop 与 #trend-mobile 核对配色/图例/统计表/图注漂移并修正
+- [x] 8.6 RED — vitest：币种切到 `All` 时图表仍渲染（回归 C16 那类「整块消失」）
+- [x] 8.7 GREEN — 修正 `All` 相关的渲染路径
+- [x] 8.F1 FIX — (HIGH, attempt 1 BLOCK) 显示曲线勾选不得触发 load()（与图例显隐一致，不重查）；补 checkbox 不重查的测试；onUnmounted 销毁 Chart 实例；family success:false 显示加载错误而非空状态；:style 色块改为 class 映射（CLAUDE.md 禁止内联样式）
+- [x] 8.F2 FIX — (MEDIUM) selectNone 清空结果或显式提示；请求顺序化只采用最新响应；大类加载失败要可见；缺失字段显示为「数据缺失」而非 $0.00；切到自由起止时不在未选月份前报错；canvas 被替换时销毁旧图表
+- [x] 8.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-8.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 70 → PASS; < 70 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 8.G1 FIX — (MEDIUM, attempt 2 RETRY) 卸载销毁测试改为断言真实 Chart 实例的 destroy()（现有 ?? true 断言恒真）；补请求乱序测试；大类加载失败可见；缺失字段显示为「数据缺失」而非 $0.00；selectNone 清空或标记旧数据；删除重复注释行
 
 ## 9. 路由接入 + 验证 + 收尾
 

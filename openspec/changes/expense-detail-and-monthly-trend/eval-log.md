@@ -354,3 +354,82 @@
   scoring: "Spec 78 (stale period state, false zero on family failure, mock claim wrong). Runtime 80 (70/70; no tests for page reset, family failure, or the race). Code 70 (822 lines, unguarded onMounted, duplicated formatCurrency, mock drift). Total = 78*0.4 + 80*0.4 + 70*0.2 = 77.2. Threshold 70: PASS. Borderline call: the onMounted false zero and the in-flight race would each be BLOCK-worthy if the process note did not exempt unhandled promises and missing tests. They were scored, not gated."
   tasks_ticked: "7.E, 7.F1-7.F5, 7.H1. Left open: 7.F6 (visual diff not re-verified), 7.G1 (mock label still wrong), 7.H2 (page reset and success:false not done)."
   STATUS: PASS
+
+- group: 8 / attempt: 1 / status: BLOCK (HIGH present; scoring withheld per step 1) / reviewer: external skeptical evaluator, inline review of staged group 8 diff against contracts/group-8.md and specs/expense-analysis/spec.md
+  verified:
+    - "Runtime: cd frontend && npm test -> 7 files, 90 passed, 0 failed. Baseline 39 + 5 contract + 30 ExpenseDetail + 16 ExpenseMonthlyTrend = 90. Meets the expected 90."
+    - "Legend toggle does not refetch: toggleVisible only rewrites hidden and calls renderChart. Verified in code, and by the test 切换某条线的显隐不得重新请求."
+    - "Stats are server-supplied: total, average, peakPeriod and peakAmount are rendered as-is. No client-side sum, average or max. Only Number() conversion for chart data."
+    - "Currency: default All. formatCurrency reads result.currency from the server, so All shows $. Matches the contract."
+    - "Note 月总支出 = expense_records 裸合计, 不含调整 is present in total-basis-note."
+    - "renderChart destroys the previous Chart instance before creating a new one. It runs after nextTick, so the canvas exists."
+    - "No console.log, no <style> block, no scoped CSS. Composition API with script setup."
+  findings:
+    - "HIGH (contract main point violated): the 显示曲线 checkboxes call toggleSelection, which rewrites selectedKeys. The watch on [mode, year, currency, selectedKeys] then calls load(), so ticking or unticking a line refetches. This is the exact behaviour the contract forbids. The test for it exercises only the legend button, so it passes while the checkbox path refetches. Fix: keep visibility client-side only, by reading hidden from the checkboxes and fetching all series once (or removing the watch on selectedKeys for visibility)."
+    - "HIGH (false zero): onMounted only sets familyId when familyRes.success is true. If the call resolves with success:false, no error is set, load() returns early on the missing familyId, and the page shows 这个区间没有任何支出记录. This is the unknown-rendered-as-zero class. The tests cover only a thrown rejection, not success:false."
+    - "HIGH (chart leak): there is no onUnmounted and no chart.destroy() on unmount. Each remount of the route leaves a Chart instance attached to a detached canvas. The contract requires destroy() on redraw, and this is the progressive-slowdown class."
+    - "HIGH (project guardrail): inline style via :style=\"{ backgroundColor: colorFor(s.key) }\" in the legend and stats swatches. CLAUDE.md says NEVER use inline styles. Use a colour-to-class map or Tailwind arbitrary values."
+    - "MEDIUM: selectNone sets selectedKeys to [], and load() returns early without clearing result. The chart and table keep showing the old series while no checkbox is ticked."
+    - "MEDIUM: no request sequencing. Rapid currency or year changes can resolve out of order, and the last response to arrive overwrites result."
+    - "MEDIUM: a failed expenseCategoryAPI.getAll sets categories to [] with no message. The 显示曲线 list silently lacks the 大类 entries."
+    - "MEDIUM: formatCurrency coerces missing values with Number(amount || 0). A missing total renders $0.00, and a missing peakPeriod renders the literal undefined. Missing server fields must show as unknown, not zero."
+    - "MEDIUM: switching mode to 自由起止 triggers the watch, so load() immediately shows 请选择起止月份 before the user has picked any month."
+    - "MEDIUM: renderChart returns early when the canvas is absent, leaving the old Chart instance alive on a detached canvas (relevant when a load error or loading state replaces the canvas)."
+    - "MEDIUM (UX): two overlapping controls, 显示曲线 checkboxes (refetch) and legend clicks (hide, no refetch). Users will expect both to behave alike."
+    - "LOW: duplicated comment line in ExpenseMonthlyTrend.test.js (the Chart.js mock comment appears twice)."
+  scoring: "Withheld: HIGH findings present, so BLOCK per step 1. Spec, Runtime and Code are not scored this round."
+  fix_tasks:
+    - "8.F1 FIX (HIGH) — separate visibility from selection. Ticking or unticking a 显示曲线 checkbox MUST NOT call load(). Add a test that clicks a checkbox and asserts getMonthlySeries is not called. Remove the refetch from the selectedKeys watch for visibility changes. Add an onUnmounted hook that destroys the Chart instance. Add tests for an unmount destroy and for family success:false showing a load error, not an empty state. Replace the inline-style swatches with a class map."
+    - "8.F2 FIX (MEDIUM) — selectNone clears result or shows an explicit 请至少选择一条曲线 state. Sequence requests so only the latest response is applied. Surface category load failures. Missing server fields render as 数据缺失, not 0. Do not trigger load on mode switch until both dates are set. Destroy the chart when the canvas is replaced."
+  STATUS: RETRY
+
+- group: 8 / attempt: 2 / status: RETRY (total 68 < 70; no CRITICAL/HIGH, scored rather than gated) / reviewer: external skeptical evaluator, inline review of staged group 8 diff against contracts/group-8.md and specs/expense-analysis/spec.md
+  verified:
+    - "Runtime: cd frontend && npm test -> 7 files, 95 passed, 0 failed. Matches the expected 95."
+    - "Refetch path check: the only watch is watch([mode, year, currency]). Checkbox (@change), legend button, 全选 and 清空 all call toggleVisible / selectAll / selectNone, which only rewrite hidden and call renderChart. No path from these controls reaches load(). Central contract requirement is met."
+    - "HIGH 1 resolved: checkbox test (勾选框切换显隐同样不得重新请求) exercises the checkbox path. First request asks for all series (首次请求就把所有可画的线都要回来)."
+    - "HIGH 2 resolved: getDefault success:false sets loadError and returns; covered by 家庭接口返回 success:false 时也算失败."
+    - "HIGH 4 resolved: no style= attribute anywhere in ExpenseMonthlyTrend.vue; swatches use SERIES_SWATCH / CATEGORY_SWATCH class tables."
+    - "MEDIUM (range error before dates chosen) resolved: load returns early when either date is empty."
+    - "Stats are server-supplied and rendered as-is. Total-basis note is present. Chart destroy() runs before each redraw."
+    - "Currency: default All; formatCurrency uses result.currency from the server. Backend ExpenseAnalysisService handles major:<id> keys, matching the frontend key format."
+  findings:
+    - "MEDIUM (test gives false confidence on a HIGH fix): 卸载时销毁图表实例 asserts expect(instance.destroyed ?? true).not.toBe(false). instance is the chartCalls entry {canvas, config}, which has no destroyed property, so the expression is always true and the test passes whether or not destroy() runs. The unmount fix has no real coverage. Replace with a spy on the Chart instance's destroy."
+    - "MEDIUM: no request sequencing. Rapid year, currency or mode changes can resolve out of order; the last response to arrive overwrites result."
+    - "MEDIUM: a failed expenseCategoryAPI.getAll sets categories to [] silently. The 显示曲线 list lacks the 大类 entries with no message, and they cannot be restored without reload."
+    - "MEDIUM: formatCurrency uses Number(amount || 0) and the template renders s.peakPeriod raw. Missing server fields show as $0.00 or undefined, not as unknown. Not a data-loss case, but a wrong-looking number."
+    - "MEDIUM: selectNone leaves result and the chart showing old data with no explicit empty state."
+    - "LOW: duplicated Chart.js mock comment line at the top of ExpenseMonthlyTrend.test.js."
+    - "Not reviewed: backend endpoint behaviour for All conversion (findRate vs getExchangeRate) and the zero-fill contract. These are outside the staged frontend diff."
+  scoring (chose to score rather than gate; none of the findings loses data or shows a materially wrong total):
+    - "Spec: 75. Central refetch rule and one-request-for-all-series met. Range, All and note requirements are implemented on the client. Missing-field handling and request ordering not addressed."
+    - "Runtime: 65. 95 green, but the unmount test is vacuous and no test covers out-of-order responses or category failure."
+    - "Code: 60. Inline styles removed, chart destroy on redraw present, unmount destroy present but not verified. Silent category failure and $0.00 fallback remain."
+    - "Total = 75*0.4 + 65*0.4 + 60*0.2 = 68. Threshold 70. RETRY."
+  fix_tasks:
+    - "8.G1 FIX — (MEDIUM, attempt 2 RETRY) make the unmount test assert the real Chart instance's destroy() was called (vacuous ?? true assertion currently); add an out-of-order response test; surface category load failure; render missing server fields as 数据缺失 instead of $0.00; clear or mark stale data on selectNone; drop the duplicated comment line."
+  STATUS: RETRY
+
+- group: 8 / attempt: 3 / status: PASS (total 78 >= 70; no CRITICAL/HIGH) / reviewer: external skeptical evaluator, inline review of staged group 8 diff against contracts/group-8.md and specs/expense-analysis/spec.md, with two temporary probe tests (deleted afterwards)
+  verified:
+    - "Runtime: cd frontend && npm test -> 7 files, 98 passed, 0 failed. Matches the expected 98."
+    - "Unmount test is now capable of failing. Probe: copied ExpenseMonthlyTrend.vue with the onUnmounted block deleted, mounted it, unmounted, and asserted destroyed === true. Result: fails (received false). The real test asserts destroyed is false before unmount and true after, via the pushed chart instance, so it catches a missing destroy()."
+    - "Refetch path check: the only watch is watch([mode, year, currency]). Checkbox @change, legend button, 全选 and 清空 all call toggleVisible / selectAll / selectNone, which only rewrite hidden and call renderChart. No path from a visibility control reaches load()."
+    - "Sequence guard: stale responses are discarded on the success path, the success:false branch, the catch, and the finally that clears loading. The post-await renderChart is also guarded. Slow-then-fast test covers the success path only."
+    - "Category failure shows category-warning; missing numeric fields render as —; all-hidden shows the explicit all-hidden message. All present and tested."
+    - "Backend endpoint /expenses/analysis/monthly-series exists (ExpenseAnalysisController.java:98); getMonthlySeries exists in frontend/src/api/expense.js."
+  findings:
+    - "MEDIUM (reproduced by probe): loading can stick at 加载中… . load() bumps requestSeq before its early returns (range mode with an empty or reversed period). If a request is in flight when such a call happens, its response is discarded by the seq check, and its finally does not clear loading because seq no longer matches. Probe: year request pending, click 自由起止, resolve the pending request, and the page still shows 加载中… . Recovery: any change to year, currency or range with valid dates starts a request that clears loading. No data is lost and no wrong number is shown, so it is scored rather than gated. A stricter reading would call it HIGH. No test covers it. Fix: clear loading when an early return supersedes an in-flight request, or move seq++ after validation."
+    - "MEDIUM: switching to 自由起止 with blank dates keeps the previous year's chart and table visible under the range controls. The visible data does not match the controls, with no message."
+    - "LOW: the test file still has a duplicated Chart.js mock comment (lines 14-16). The 所有 All test asserts only that the chart area exists, not the USD tag."
+    - "LOW: formatCurrency uses $ for any non-CNY currency; fine for the current USD/CNY/All set."
+  scoring:
+    - "Spec: 80. Single refetch rule, one-request-for-all-series, 口径说明, All-to-USD display, and server-supplied averages are all met on the client. The stuck-loading path and blank-range staleness are not handled."
+    - "Runtime: 80. 98 green. The unmount test is now real (probe-verified) and the sequence test is real. Stuck-loading path and blank-range path are untested."
+    - "Code: 72. Sequence guard is mostly complete; the early-return path leaks loading. Missing-field handling and category warning are in. Duplicate comment remains."
+    - "Total = 80*0.4 + 80*0.4 + 72*0.2 = 78.4 -> 78. Threshold 70. PASS."
+  fix_tasks: []
+  open_findings:
+    - "stuck 加载中 after superseded early-return (MEDIUM, reproduced). Not gated; recommend a follow-up change."
+    - "blank 自由起止 keeps stale chart under range controls (MEDIUM)."
+  STATUS: PASS
