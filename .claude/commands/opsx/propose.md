@@ -1,106 +1,186 @@
 ---
 name: "OPSX: Propose"
-description: Propose a new change - create it and generate all artifacts in one step
+description: Create an OpenSpec change from a reviewed requirements doc; generates all artifacts
 category: Workflow
 tags: [workflow, artifacts, experimental]
 ---
 
-Propose a new change - create the change and generate all artifacts in one step.
+Create an OpenSpec change with all artifacts. Pre-condition: a reviewed requirements doc exists at `docs/superpowers/specs/<date>-<topic>-requirements.md`.
 
-I'll create a change with artifacts:
-- proposal.md (what & why)
-- design.md (how)
-- tasks.md (implementation steps)
-
-When ready to implement, run /opsx:apply
+**Input**: The argument after `/opsx:propose` is the change name (kebab-case). The same `<topic>` used in `/opsx:explore`.
 
 ---
 
-**Input**: The argument after `/opsx:propose` is the change name (kebab-case), OR a description of what the user wants to build.
-
 **Steps**
 
-1. **If no input provided, ask what they want to build**
+### 1. Pre-flight: requirements gate
 
-   Use the **AskUserQuestion tool** (open-ended, no preset options) to ask:
-   > "What change do you want to work on? Describe what you want to build or fix."
+Locate the requirements doc:
 
-   From their description, derive a kebab-case name (e.g., "add user authentication" → `add-user-auth`).
+```bash
+ls docs/superpowers/specs/*-<topic>-requirements.md 2>/dev/null
+```
 
-   **IMPORTANT**: Do NOT proceed without understanding what the user wants to build.
+If no file matches → REFUSE with:
 
-2. **Create the change directory**
+> "No requirements doc found for `<topic>`. Run `/opsx:explore <topic>` first to produce `docs/superpowers/specs/<date>-<topic>-requirements.md`."
+
+If found, read its frontmatter. Check `Status:` field:
+
+- `Status: DRAFT` → REFUSE with:
+  > "Requirements doc is `Status: DRAFT`. Run `/opsx:explore <topic>` Phase 3 (brainstorming review) to bring it to `Status: REVIEWED` before proposing."
+- `Status: REVIEWED` → proceed.
+
+Also note `HAS_UI_SURFACE` — drives mocks branching at step 4.
+
+### 2. Create the change directory
+
+```bash
+openspec new change <topic> --schema superpowers-driven
+```
+
+This scaffolds `openspec/changes/<topic>/` with `.openspec.yaml` set to `superpowers-driven`.
+
+Then copy the explore-phase artifacts into the change directory so OpenSpec tracks them as done (schema `generates` paths must stay inside the change dir as of OpenSpec 1.11):
+
+```bash
+cp docs/superpowers/specs/<date>-<topic>-requirements.md openspec/changes/<topic>/requirements.md
+# UI changes only (HAS_UI_SURFACE: yes) — mocks were drawn in /opsx:explore Phase 4:
+cp docs/superpowers/specs/mocks/<date>-<topic>-mocks.html openspec/changes/<topic>/mocks.html
+```
+
+The canonical files stay in `docs/superpowers/specs/` (the explore-phase home, authored before the change dir exists); the copies make `openspec status` accurate. For backend-only changes, `mocks.html` is generated as the stub by the mocks artifact step instead.
+
+### 3. Generate artifacts in dependency order
+
+```bash
+openspec status --change <topic> --json
+```
+
+Use the `artifacts` array to walk dependency-ready artifacts. For each:
+
+```bash
+openspec instructions <artifact-id> --change <topic> --json
+```
+
+Read the returned `template`, `instruction`, `dependencies`. For each dependency listed, READ the dependency artifact file from disk before generating.
+
+Use the **TodoWrite tool** to track artifact-generation progress.
+
+Order: `proposal` → `specs` → `design` → `mocks` → `tasks`.
+(`requirements` was created in `/opsx:explore` and copied into the change dir at step 2; openspec sees it as `done`.)
+
+**Mocks artifact note:** for UI changes the real mocks were already copied to `openspec/changes/<topic>/mocks.html` at step 2 — verify content, don't regenerate. For backend-only changes, write the stub form to that same path per the artifact instruction. The canonical UI mocks remain at `docs/superpowers/specs/mocks/<date>-<topic>-mocks.html`.
+
+### 3a. Fill in Contract blocks in tasks.md
+
+After the `tasks` artifact is generated, the `### Contract` blocks contain placeholder comments. Fill them in now — the N.0 CONTRACT task in apply will copy this content to a file; the content decisions happen here.
+
+The generated `tasks.md` uses the harness template: each group has an `N.0 CONTRACT` task (first) and an `N.E EVAL` task (last). Verify these entries appear in the generated file — if you see `N.Z Run superpowers:requesting-code-review` instead, the schema lock is pointing to the old template. Fix it before proceeding.
+
+For each `## N` group in `openspec/changes/<topic>/tasks.md`:
+
+**Spec field:** Read `openspec/changes/<topic>/specs/<cap>/spec.md`. Identify which SHALL statements this group's tasks implement (by reading the task descriptions). Copy those SHALL statements verbatim into the Contract's Spec field. If multiple capabilities are touched, include statements from each. If no SHALL statements map to this group (e.g., pure infrastructure task), write `N/A — infrastructure group` and note why.
+
+**Runtime field:** Read `openspec/config.yaml` → `project.test_commands`. Choose the command most relevant to this group's tests (e.g., for a backend group: `pytest tests/<module>/`; for a frontend group: `vitest run src/<module>/`). Scope the path to the files this group touches if possible. Set expected to a plain-language description of what passing looks like (e.g., "all 4 tests pass, no import errors"). If `project.test_commands` is absent or empty in `openspec/config.yaml`, write `command: TBD` and `expected: TBD — test harness not yet configured`.
+
+**Code field:** Read `openspec/changes/<topic>/design.md`. Extract the design decisions and risk points that apply to this group. 1–3 bullet points. Examples: "must use repository pattern, no direct DB calls in route handler", "token must be validated before any capability check".
+
+**Threshold field:**
+- Default: `80`
+- If the group contains a `VISUAL DIFF` task: `70` (visual judgment has inherent subjectivity)
+
+After filling all groups, pre-create the `contracts/` directory and `eval-log.md`:
+
+```bash
+mkdir -p openspec/changes/<topic>/contracts
+```
+
+Create `openspec/changes/<topic>/eval-log.md` with this header (substituting the actual topic name):
+
+```markdown
+# Eval Log — <topic>
+
+<!-- Appended by evaluator subagent after each N.E EVAL run -->
+```
+
+### 3b. Signadot plans for integration-critical groups (optional per group)
+
+Skip this step entirely if `integrations.signadot.enabled` is absent or false in `openspec/config.yaml`.
+
+A group is **integration-critical** when its behavior spans services and is user-visible end-to-end (the kind that passes unit tests but breaks the system).
+
+**Decision checklist** — score each group against these signals:
+
+| Signal | Present → bind a plan | Absent → plain test command |
+|---|---|---|
+| Call chain crosses ≥2 services | e.g. frontend → driver → redis | single-service internal logic |
+| Async hop in the path | message queue, polling loop | synchronous calls only |
+| Shared runtime state | a store key written by one side, read by another | pure in-memory / pure computation |
+| Deployment-surface change | k8s Service, ports, routing | code-only change |
+| Failure mode = "units green, system broken" | dropped routing key, TTL expiry, unreachable port | failures caught directly by unit tests |
+
+Litmus question: *"With this group's unit tests all green, how could the user-visible behavior still break?"* A concrete answer (cross-service / async / shared-state / deployment reason) → bind a plan. No answer → don't.
+
+Counter-guardrail: plans run real sandboxes against the real cluster — slow and costly. Bind them at service seams only; a pure-logic group with a plan is waste. Verification/ship groups never bind one.
+
+For each integration-critical group:
+
+1. Pre-create the plans directory (parallel to `contracts/`):
+
    ```bash
-   openspec new change "<name>"
-   ```
-   This creates a scaffolded change at `openspec/changes/<name>/` with `.openspec.yaml`.
-
-3. **Get the artifact build order**
-   ```bash
-   openspec status --change "<name>" --json
-   ```
-   Parse the JSON to get:
-   - `applyRequires`: array of artifact IDs needed before implementation (e.g., `["tasks"]`)
-   - `artifacts`: list of all artifacts with their status and dependencies
-
-4. **Create artifacts in sequence until apply-ready**
-
-   Use the **TodoWrite tool** to track progress through the artifacts.
-
-   Loop through artifacts in dependency order (artifacts with no pending dependencies first):
-
-   a. **For each artifact that is `ready` (dependencies satisfied)**:
-      - Get instructions:
-        ```bash
-        openspec instructions <artifact-id> --change "<name>" --json
-        ```
-      - The instructions JSON includes:
-        - `context`: Project background (constraints for you - do NOT include in output)
-        - `rules`: Artifact-specific rules (constraints for you - do NOT include in output)
-        - `template`: The structure to use for your output file
-        - `instruction`: Schema-specific guidance for this artifact type
-        - `outputPath`: Where to write the artifact
-        - `dependencies`: Completed artifacts to read for context
-      - Read any completed dependency files for context
-      - Create the artifact file using `template` as the structure
-      - Apply `context` and `rules` as constraints - but do NOT copy them into the file
-      - Show brief progress: "Created <artifact-id>"
-
-   b. **Continue until all `applyRequires` artifacts are complete**
-      - After creating each artifact, re-run `openspec status --change "<name>" --json`
-      - Check if every artifact ID in `applyRequires` has `status: "done"` in the artifacts array
-      - Stop when all `applyRequires` artifacts are done
-
-   c. **If an artifact requires user input** (unclear context):
-      - Use **AskUserQuestion tool** to clarify
-      - Then continue with creation
-
-5. **Show final status**
-   ```bash
-   openspec status --change "<name>"
+   mkdir -p openspec/changes/<topic>/signadot-plans
    ```
 
-**Output**
+2. Author `openspec/changes/<topic>/signadot-plans/<behavior-id>.yaml` — a **parameterized plan draft with unbound params** (no concrete URLs/payloads yet; they don't exist until apply). Invoke the `signadot-plan` skill to author it: follow its schema-discovery workflow (`signadot plan schema`, action catalog — steps reference `action.actionID`, not action names). If the cluster/CLI is unreachable at propose time, write the draft with the behavior narrative, declared-but-unbound `params`, intended steps, and per-step assertions; note at the top that the spec must be re-validated against `signadot plan schema` at apply N.V. Include a `selectionHint` describing what the plan validates (used at tagging — lets an agent match plan to diff).
 
-After completing all artifacts, summarize:
-- Change name and location
-- List of artifacts created with brief descriptions
-- What's ready: "All artifacts created! Ready for implementation."
-- Prompt: "Run `/opsx:apply` to start implementing."
+3. Rewrite that group's Contract **Runtime** field to the binding form:
 
-**Artifact Creation Guidelines**
+   ```
+   - **Runtime**: validated by signadot plan `<behavior-id>`
+   ```
 
-- Follow the `instruction` field from `openspec instructions` for each artifact type
-- The schema defines what each artifact should contain - follow it
-- Read dependency artifacts for context before creating new ones
-- Use `template` as the structure for your output file - fill in its sections
-- **IMPORTANT**: `context` and `rules` are constraints for YOU, not content for the file
-  - Do NOT copy `<context>`, `<rules>`, `<project_context>` blocks into the artifact
-  - These guide what you write, but should never appear in the output
+4. Ensure the group has an `N.V VALIDATE` task between its last GREEN (or VISUAL DIFF) and `N.E EVAL` (the template shows the form at 2.V).
+
+Groups that are NOT integration-critical keep the plain test-command Runtime and get no plan and no N.V task.
+
+### 4. After proposal generation: branch on HAS_UI_SURFACE
+
+Read the just-written `openspec/changes/<topic>/proposal.md` frontmatter.
+
+- `HAS_UI_SURFACE: yes` → confirm `docs/superpowers/specs/mocks/<date>-<topic>-mocks.html` exists with substantive content (more than the stub form). If missing or stub-only, REFUSE and direct the user back to `/opsx:explore` Phase 4.
+- `HAS_UI_SURFACE: no` → mocks file should be the 1-line stub. The schema's mocks instruction handles the stub generation; verify after that step.
+
+### 5. Verify all artifacts
+
+```bash
+openspec status --change <topic>
+```
+
+Every artifact should be `done`. If any are not, troubleshoot the specific artifact.
+
+### 6. Commit and handoff
+
+```bash
+git add openspec/changes/<topic>/
+# Only if HAS_UI_SURFACE: yes AND the mocks file hasn't already been committed in /opsx:explore Phase 5:
+git add docs/superpowers/specs/mocks/*-<topic>-mocks.html
+git commit -m "docs: propose <topic> change"
+```
+
+Verify with `git status` before committing — the second `git add` is conditional. For backend-only changes (`HAS_UI_SURFACE: no`), the mocks file may already be the stub from `/opsx:propose` Step 3 (mocks artifact generation) or absent entirely; check before staging.
+
+Output:
+
+> "Change `<topic>` proposed. Artifacts: requirements (in docs/), proposal, specs, design, mocks, tasks. Next: `/opsx:apply <topic>`."
+
+---
 
 **Guardrails**
-- Create ALL artifacts needed for implementation (as defined by schema's `apply.requires`)
-- Always read dependency artifacts before creating a new one
-- If context is critically unclear, ask the user - but prefer making reasonable decisions to keep momentum
-- If a change with that name already exists, ask if user wants to continue it or create a new one
-- Verify each artifact file exists after writing before proceeding to next
+
+- NEVER bypass the Status: REVIEWED check. If the user insists, send them back to `/opsx:explore` Phase 3.
+- NEVER write artifacts that the schema would generate via `openspec instructions`. Always go through the CLI.
+- If a change with that name already exists at `openspec/changes/<topic>/`, ask the user whether to continue (delete and re-create) or pick a different name.
+- ALWAYS fill in `### Contract` blocks in tasks.md before committing. Placeholder comments in Contract blocks are plan failures — the evaluator cannot score against empty criteria.
+- `context` and `rules` from `openspec instructions` output are constraints on YOU (the agent), not content to copy into artifact files.
+- Signadot plans are propose-phase artifacts (what correct means) — author the yaml with unbound params here; NEVER fill in concrete URLs/payloads at propose. Binding happens at apply N.V.
