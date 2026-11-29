@@ -10,8 +10,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Map;
 
 @Service
 public class ExchangeRateService {
@@ -44,11 +44,26 @@ public class ExchangeRateService {
     }
 
     /**
-     * 获取特定货币在指定日期或之前的最新汇率
+     * 获取特定货币在指定日期或之前的最新汇率。
+     *
+     * <p><b>查不到时返回 1.0，而不是报错。</b>对于只是展示一个大概数字的地方这样
+     * 尚可，但凡是要把金额相加的调用方都不应该用它 —— ¥5798.47 会静默变成
+     * $5798.47，而算出来的合计看上去完全正常。那些地方请用 {@link #findRate}。
      */
     public BigDecimal getExchangeRate(String currency, LocalDate date) {
+        return findRate(currency, date).orElse(BigDecimal.ONE);
+    }
+
+    /**
+     * 查特定货币在指定日期或之前的最新汇率，查不到时返回空。
+     *
+     * <p>与 {@link #getExchangeRate} 的区别只有一个：它让「没有汇率」这件事
+     * 可以被调用方看见。做货币折算并相加时必须用这个 —— 把缺失的汇率当成 1.0
+     * 得到的是一个没人会怀疑的错数字。
+     */
+    public Optional<BigDecimal> findRate(String currency, LocalDate date) {
         if (currency == null || currency.equalsIgnoreCase("USD")) {
-            return BigDecimal.ONE;
+            return Optional.of(BigDecimal.ONE);
         }
 
         List<ExchangeRate> rates = exchangeRateRepository.findLatestRateByCurrencyAndDate(
@@ -56,12 +71,7 @@ public class ExchangeRateService {
             date
         );
 
-        if (!rates.isEmpty()) {
-            return rates.get(0).getRateToUsd();
-        }
-
-        // 如果没有找到指定日期的汇率，返回默认值1.0
-        return BigDecimal.ONE;
+        return rates.isEmpty() ? Optional.empty() : Optional.of(rates.get(0).getRateToUsd());
     }
 
     /**

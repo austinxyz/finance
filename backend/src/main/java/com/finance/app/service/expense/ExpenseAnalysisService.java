@@ -17,6 +17,7 @@ import com.finance.app.repository.ExpenseBudgetRepository;
 import com.finance.app.repository.ExpenseCategoryMajorRepository;
 import com.finance.app.repository.ExpenseCategoryMinorRepository;
 import com.finance.app.repository.ExpenseRecordRepository;
+import com.finance.app.service.ExchangeRateService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
@@ -50,6 +51,9 @@ public class ExpenseAnalysisService {
 
     @Autowired
     private AnnualExpenseSummaryRepository annualExpenseSummaryRepository;
+
+    @Autowired
+    private ExchangeRateService exchangeRateService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -240,6 +244,182 @@ public class ExpenseAnalysisService {
         }
 
         return result;
+    }
+
+
+    // ============ 月度多序列 ============
+
+    /**
+     * 一次返回若干条月度序列。
+     *
+     * <p>所有被选中的线一次查回：前端切换显隐不得触发重新查询，所以首次响应
+     * 必须是完整的。
+     *
+     * <p><b>「月总支出」是 {@code expense_records} 的裸合计</b>，不含资产/负债
+     * 调整。调整额是年度概念，按月摊出的值没有任何明细支撑、也无法钻取，
+     * 与年度分析页的「实际支出」因此本来就不相等 —— 这一点要在页面上写明。
+     */
+    public MonthlySeriesResult getMonthlySeries(MonthlySeriesRequest request) {
+        List<String> periods = monthsBetween(request.startPeriod(), request.endPeriod());
+        boolean convertAll = "All".equalsIgnoreCase(request.currency());
+
+        List<SeriesSpec> specs = request.seriesKeys().stream()
+                .map(this::parseSeriesKey)
+                .collect(Collectors.toList());
+
+        // period -> seriesKey -> 累计
+        // (币种@月份) -> 汇率，一次请求内只查一次
+        Map<String, BigDecimal> rateCache = new HashMap<>();
+
+        Map<String, Map<String, BigDecimal>> sums = new LinkedHashMap<>();
+        for (String period : periods) {
+            Map<String, BigDecimal> row = new LinkedHashMap<>();
+            for (SeriesSpec spec : specs) {
+                row.put(spec.key(), BigDecimal.ZERO);
+            }
+            sums.put(period, row);
+        }
+
+        List<ExpenseRecord> records = expenseRecordRepository.findByFamilyIdAndPeriodRange(
+                request.familyId(), request.startPeriod(), request.endPeriod());
+
+        for (ExpenseRecord r : records) {
+            Map<String, BigDecimal> row = sums.get(r.getExpensePeriod());
+            if (row == null) {
+                continue;
+            }
+
+            BigDecimal amount;
+            if (convertAll) {
+                amount = toUsd(r, rateCache);
+            } else if (!request.currency().equals(r.getCurrency())) {
+                continue;
+            } else {
+                amount = r.getAmount();
+            }
+
+            for (SeriesSpec spec : specs) {
+                if (spec.matches(r)) {
+                    row.merge(spec.key(), amount, BigDecimal::add);
+                }
+            }
+        }
+
+        List<MonthlySeriesResult.Series> series = new ArrayList<>();
+        for (SeriesSpec spec : specs) {
+            List<BigDecimal> values = periods.stream()
+                    .map(p -> sums.get(p).get(spec.key()))
+                    .collect(Collectors.toList());
+            series.add(buildSeries(spec, periods, values));
+        }
+
+        return new MonthlySeriesResult(periods, convertAll ? "USD" : request.currency(), series);
+    }
+
+    private MonthlySeriesResult.Series buildSeries(SeriesSpec spec, List<String> periods,
+                                                   List<BigDecimal> values) {
+        BigDecimal total = values.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        // 除数是区间月份数，不是固定 12 —— 跨年区间按 12 平均会算出没有意义的数
+        BigDecimal average = total.divide(
+                BigDecimal.valueOf(periods.size()), 2, RoundingMode.HALF_UP);
+
+        String peakPeriod = null;
+        BigDecimal peakAmount = null;
+        for (int i = 0; i < values.size(); i++) {
+            if (peakAmount == null || values.get(i).compareTo(peakAmount) > 0) {
+                peakAmount = values.get(i);
+                peakPeriod = periods.get(i);
+            }
+        }
+
+        return new MonthlySeriesResult.Series(
+                spec.key(), spec.label(), values, total, average, peakPeriod, peakAmount);
+    }
+
+    /**
+     * 折算为 USD。
+     *
+     * <p>用 {@code findRate} 而不是 {@code getExchangeRate}：后者查不到汇率时
+     * 返回 1.0，于是 ¥5798.47 会静默变成 $5798.47 —— 曲线上看不出任何异常。
+     *
+     * <p>汇率按 (币种, 月份) 在一次请求内记忆化。一个月几百条记录逐条查，
+     * 就是几百次往返，而它们用的是同一个汇率。
+     */
+    private BigDecimal toUsd(ExpenseRecord r, Map<String, BigDecimal> rateCache) {
+        if ("USD".equals(r.getCurrency())) {
+            return r.getAmount();
+        }
+        String cacheKey = r.getCurrency() + "@" + r.getExpensePeriod();
+        BigDecimal rate = rateCache.computeIfAbsent(cacheKey, k -> {
+            LocalDate date = YearMonth.parse(r.getExpensePeriod()).atEndOfMonth();
+            return exchangeRateService.findRate(r.getCurrency(), date)
+                    .orElseThrow(() -> new IllegalStateException(
+                            "缺少 " + r.getCurrency() + " 在 " + date
+                                    + " 的汇率，无法折算 —— 折算结果会悄悄少算这部分开支"));
+        });
+        return r.getAmount().multiply(rate);
+    }
+
+    private static List<String> monthsBetween(String start, String end) {
+        YearMonth from = YearMonth.parse(start);
+        YearMonth to = YearMonth.parse(end);
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException(
+                    "起始月不得晚于结束月：" + start + " 晚于 " + end);
+        }
+        List<String> periods = new ArrayList<>();
+        for (YearMonth m = from; !m.isAfter(to); m = m.plusMonths(1)) {
+            periods.add(m.toString());
+        }
+        return periods;
+    }
+
+    /**
+     * 一条线的定义。无法识别的标识<b>报错</b>而不是返回一条全零线 ——
+     * 后者会在图上画出一条「这个分类没花钱」的假曲线。
+     */
+    private record SeriesSpec(String key, String label, java.util.function.Predicate<ExpenseRecord> matches) {
+        boolean matches(ExpenseRecord r) {
+            return matches.test(r);
+        }
+    }
+
+    private SeriesSpec parseSeriesKey(String key) {
+        if ("TOTAL".equals(key)) {
+            return new SeriesSpec(key, "月总支出", r -> true);
+        }
+        if ("FIXED_DAILY".equals(key) || "LARGE_IRREGULAR".equals(key)) {
+            return new SeriesSpec(key,
+                    "FIXED_DAILY".equals(key) ? "日常支出" : "不定期大项",
+                    r -> key.equals(r.getExpenseType()));
+        }
+        // 分类必须真的存在。指向一个不存在的 id 时画一条全零线，看上去就是
+        // 「这个分类这几个月没花钱」—— 比报错难发现得多。
+        if (key.startsWith("major:")) {
+            Long id = parseIdOrThrow(key);
+            if (!majorCategoryRepository.existsById(id)) {
+                throw new IllegalArgumentException("大类不存在: " + id + "（序列标识 " + key + "）");
+            }
+            return new SeriesSpec(key, key, r -> id.equals(r.getMajorCategoryId()));
+        }
+        if (key.startsWith("minor:")) {
+            Long id = parseIdOrThrow(key);
+            if (!minorCategoryRepository.existsById(id)) {
+                throw new IllegalArgumentException("小类不存在: " + id + "（序列标识 " + key + "）");
+            }
+            return new SeriesSpec(key, key, r -> id.equals(r.getMinorCategoryId()));
+        }
+        throw new IllegalArgumentException(
+                "无法识别的序列标识: " + key
+                        + "（可用 TOTAL / FIXED_DAILY / LARGE_IRREGULAR / major:<id> / minor:<id>）");
+    }
+
+    private static Long parseIdOrThrow(String key) {
+        try {
+            return Long.valueOf(key.substring(key.indexOf(':') + 1));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("无法识别的序列标识: " + key);
+        }
     }
 
     /**

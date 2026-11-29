@@ -68,8 +68,25 @@ MUST NOT 被实现为对 `currency` 字段的等值过滤 ——
 `All` 时响应中回报的币种标识 SHALL 为 `USD`，MUST NOT 为 `All` ——
 金额已折算，前端需要一个真实货币符号来格式化。
 
-折算 SHALL 通过 `ExchangeRateService.getExchangeRate(currency, date)` 取得汇率，
-MUST NOT 直接使用 `ExchangeRateRepository`。
+折算 SHALL 通过 `ExchangeRateService.findRate(currency, date)` 取得汇率，
+MUST NOT 直接使用 `ExchangeRateRepository`，也 MUST NOT 使用
+`getExchangeRate(currency, date)`。
+
+两者的区别是致命的：`getExchangeRate` 查不到汇率时**返回 1.0**，于是
+`¥5798.47` 会静默变成 `$5798.47` 混进合计，而算出来的数字看上去完全正常。
+`findRate` 返回 `Optional`，让「没有汇率」这件事可以被调用方看见；
+凡是要把金额相加的地方，缺汇率 MUST 报错而不是继续算。
+
+汇率 SHOULD 按 `(币种, 月份)` 在一次请求内记忆化 —— 同一个月的几百条记录
+用的是同一个汇率，逐条查就是几百次往返。缓存键 MUST 含月份，
+否则 12 月的开支会按 1 月的汇率折算。
+
+#### Scenario: 缺少汇率
+
+- **WHEN** 区间内存在 `CNY` 记录，而该月没有 CNY 汇率
+- **AND** `currency = All`
+- **THEN** 查询报错并点名缺失的币种与日期
+- **AND** MUST NOT 按 1:1 折算后返回一个看上去正常的合计
 
 #### Scenario: All 含人民币记录
 

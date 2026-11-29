@@ -123,18 +123,22 @@
 - **Code**: D5 月总支出为 `expense_records` 裸合计，**不含**资产负债调整 —— 调整额是年度概念，按月摊出的值没有明细支撑也无法钻取；D6 折算每条记录调一次 `ExchangeRateService.getExchangeRate(currency, date)`，禁止 `ExchangeRateRepository`；`expense_type` 取自小类定义不逐笔覆盖，否则「日常支出」这条线的口径无法定义
 - **Threshold**: 80
 
-- [ ] 6.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-6.md with the ### Contract block above
-- [ ] 6.1 RED — 服务单测（happy path，混合 USD/CNY）：`All` 时某月 `$100 + ¥700` 折算后相加，CNY 部分不被丢弃，响应币种标识为 `USD`
-- [ ] 6.2 GREEN — `getMonthlySeries(...)`；**明确子任务**：逐条取 `ExchangeRateService.getExchangeRate(currency, date)` 乘算为 USD 后再求和，不直接相加 `amount`
-- [ ] 6.3 RED — 服务单测（空数据）：区间内无任何记录时返回各序列全零的完整月份列表，不返回空数组
-- [ ] 6.4 GREEN — 补齐缺月为 0，保证序列长度等于区间月份数
-- [ ] 6.5 RED — 跨年：2025-03 至 2026-11 返回 21 个时间升序月份点，跨年处不断开；起止颠倒返回 400
-- [ ] 6.6 GREEN — 两种时间轴模式（按年 / 自由起止）与参数校验
-- [ ] 6.7 RED — 统计：月均以区间月份数为除数（21 而非 12）；最高月与序列最大点一致
-- [ ] 6.8 GREEN — 区间统计（合计、月均、最高月）
-- [ ] 6.9 RED — 控制器测试：`GET /api/expenses/analysis/monthly-series` 返回 200 与 `{success, data}` 形状；缺 `Authorization` 被拒
-- [ ] 6.10 GREEN — 控制器端点与 `series` 参数解析
-- [ ] 6.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-6.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 6.0 CONTRACT — write openspec/changes/expense-detail-and-monthly-trend/contracts/group-6.md with the ### Contract block above
+- [x] 6.1 RED — 服务单测（happy path，混合 USD/CNY）：`All` 时某月 `$100 + ¥700` 折算后相加，CNY 部分不被丢弃，响应币种标识为 `USD`
+- [x] 6.2 GREEN — `getMonthlySeries(...)`；**明确子任务**：逐条取 `ExchangeRateService.getExchangeRate(currency, date)` 乘算为 USD 后再求和，不直接相加 `amount`
+- [x] 6.3 RED — 服务单测（空数据）：区间内无任何记录时返回各序列全零的完整月份列表，不返回空数组
+- [x] 6.4 GREEN — 补齐缺月为 0，保证序列长度等于区间月份数
+- [x] 6.5 RED — 跨年：2025-03 至 2026-11 返回 21 个时间升序月份点，跨年处不断开；起止颠倒返回 400
+- [x] 6.6 GREEN — 两种时间轴模式（按年 / 自由起止）与参数校验
+- [x] 6.7 RED — 统计：月均以区间月份数为除数（21 而非 12）；最高月与序列最大点一致
+- [x] 6.8 GREEN — 区间统计（合计、月均、最高月）
+- [x] 6.9 RED — 控制器测试：`GET /api/expenses/analysis/monthly-series` 返回 200 与 `{success, data}` 形状；缺 `Authorization` 被拒
+- [x] 6.10 GREEN — 控制器端点与 `series` 参数解析
+- [x] 6.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-6.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
+- [x] 6.F1 FIX — 汇率缺失必须显式失败而不是按 1:1 折算（ExchangeRateService 无汇率时返回 ONE，toUsd 的 null 检查是死代码）；加测试：查不到汇率时抛错
+- [x] 6.F2 FIX — 同一请求内按（币种, 月）缓存汇率，使 DB 读取与不同币种-月数成正比而非与记录数成正比；加计数测试
+- [x] 6.F3 FIX — 不存在的 major:<id> / minor:<id> 应拒绝，而不是返回全零线；加测试
+- [x] 6.F4 FIX — 去掉未用的 Predicate import；TOTAL 测试加 verifyNoInteractions(annualExpenseSummaryRepository)
 
 ## 7. 前端 — 明细页
 

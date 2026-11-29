@@ -178,12 +178,12 @@ public class ExpenseDetailService {
         if ("USD".equals(d.getCurrency())) {
             return d.getAmount();
         }
-        BigDecimal rate = exchangeRateService.getExchangeRate(d.getCurrency(), d.getTxnDate());
-        if (rate == null) {
-            // 静默按 1:1 处理的话，¥2000 会变成 $2000 混进合计里，而且看不出来
-            throw new IllegalStateException(
-                "缺少 " + d.getCurrency() + " 在 " + d.getTxnDate() + " 的汇率，无法折算明细 id=" + d.getId());
-        }
+        // 用 findRate 而不是 getExchangeRate：后者查不到汇率时返回 1.0，
+        // ¥2000 就会静默变成 $2000 混进合计里，而且合计看上去完全正常。
+        BigDecimal rate = exchangeRateService.findRate(d.getCurrency(), d.getTxnDate())
+                .orElseThrow(() -> new IllegalStateException(
+                        "缺少 " + d.getCurrency() + " 在 " + d.getTxnDate()
+                                + " 的汇率，无法折算明细 id=" + d.getId()));
         return d.getAmount().multiply(rate);
     }
 

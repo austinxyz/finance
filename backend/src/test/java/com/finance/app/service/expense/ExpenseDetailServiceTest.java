@@ -198,14 +198,14 @@ class ExpenseDetailServiceTest {
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
             detail(1L, 67L, "100.00", "USD"),
             detail(2L, 67L, "2000.00", "CNY")));
-        when(exchangeRateService.getExchangeRate("CNY", txnDate)).thenReturn(new BigDecimal("0.1495"));
+        when(exchangeRateService.findRate("CNY", txnDate)).thenReturn(Optional.of(new BigDecimal("0.1495")));
 
         // When
         BigDecimal total = service.totalInUsd(FAMILY, PERIOD);
 
         // Then — 100 + 2000*0.1495 = 399.00
         assertEquals(0, new BigDecimal("399.00").compareTo(total), "实际: " + total);
-        verify(exchangeRateService).getExchangeRate("CNY", txnDate);
+        verify(exchangeRateService).findRate("CNY", txnDate);
     }
 
     // ============ 3.6 空数据 ============
@@ -606,7 +606,7 @@ class ExpenseDetailServiceTest {
         LocalDate txnDate = LocalDate.of(2026, 12, 3);
         when(detailRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD)).thenReturn(List.of(
             detail(1L, 67L, "2000.00", "CNY")));
-        when(exchangeRateService.getExchangeRate("CNY", txnDate)).thenReturn(null);
+        when(exchangeRateService.findRate("CNY", txnDate)).thenReturn(Optional.empty());
 
         IllegalStateException e = assertThrows(IllegalStateException.class,
             () -> service.totalInUsd(FAMILY, PERIOD));

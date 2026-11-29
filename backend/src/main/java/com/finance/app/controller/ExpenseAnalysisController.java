@@ -7,12 +7,16 @@ import com.finance.app.dto.expense.ExpenseAnnualMinorCategoryDTO;
 import com.finance.app.dto.expense.ExpenseMonthlyTrendDTO;
 import com.finance.app.security.AuthHelper;
 import com.finance.app.service.expense.ExpenseAnalysisService;
+import com.finance.app.service.expense.MonthlySeriesRequest;
+import com.finance.app.service.expense.MonthlySeriesResult;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 import java.util.Map;
 
 @RestController
@@ -80,6 +84,50 @@ public class ExpenseAnalysisController {
             response.put("message", "查询小类汇总失败: " + e.getMessage());
             return ResponseEntity.badRequest().body(response);
         }
+    }
+
+
+    /**
+     * 月度多序列趋势。
+     *
+     * <p>所有被选中的线一次返回 —— 前端切换显隐不得重新请求。
+     *
+     * @param year 按年模式：给定时展开为该年 1-12 月，与 startPeriod/endPeriod 二选一
+     * @param series 逗号分隔，如 {@code TOTAL,FIXED_DAILY,major:20,minor:84}
+     */
+    @GetMapping("/monthly-series")
+    public ResponseEntity<Map<String, Object>> getMonthlySeries(
+            @RequestParam(required = false) Long familyId,
+            @RequestParam(required = false) Integer year,
+            @RequestParam(required = false) String startPeriod,
+            @RequestParam(required = false) String endPeriod,
+            @RequestParam(defaultValue = "All") String currency,
+            @RequestParam(defaultValue = "TOTAL") String series,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        Long targetFamilyId = authHelper.getAuthorizedFamilyId(authHeader, familyId);
+
+        String start = startPeriod;
+        String end = endPeriod;
+        if (year != null) {
+            start = String.format("%d-01", year);
+            end = String.format("%d-12", year);
+        }
+        if (start == null || end == null) {
+            throw new IllegalArgumentException("需要 year，或者 startPeriod 与 endPeriod");
+        }
+
+        List<String> keys = Arrays.stream(series.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toList());
+
+        MonthlySeriesResult result = expenseAnalysisService.getMonthlySeries(
+                new MonthlySeriesRequest(targetFamilyId, start, end, currency, keys));
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("data", result);
+        return ResponseEntity.ok(response);
     }
 
     /**
