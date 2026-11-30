@@ -1,5 +1,6 @@
 package com.finance.app.service.expense;
 
+import com.finance.app.service.ProtectedDataType;
 import com.finance.app.dto.expense.*;
 import com.finance.app.model.*;
 import com.finance.app.repository.*;
@@ -35,13 +36,12 @@ class ExpenseServiceTest {
     private ExpenseRecordRepository recordRepository;
 
     @Mock
-    private ExchangeRateRepository exchangeRateRepository;
+    private com.finance.app.service.DataProtectionService dataProtectionService;
 
+    // 聚合写入路径上的闸门。不 mock 的话 @InjectMocks 留个 null，
+    // 批量保存和删除会以 NPE 失败 —— 看着像业务逻辑错，其实是装配缺件。
     @Mock
-    private FamilyRepository familyRepository;
-
-    @Mock
-    private UserRepository userRepository;
+    private DetailBackedPeriodGuard detailBackedPeriodGuard;
 
     @InjectMocks
     private ExpenseService expenseService;
@@ -223,8 +223,16 @@ class ExpenseServiceTest {
         request.setCurrency("CNY");
         request.setExpenseType("FIXED_DAILY");
 
+        ExpenseRecord cnyRecord = new ExpenseRecord();
+        cnyRecord.setId(1L);
+        cnyRecord.setExpensePeriod("2024-12");
+        cnyRecord.setMajorCategory(majorCategory);
+        cnyRecord.setMinorCategory(minorCategory);
+        cnyRecord.setAmount(new BigDecimal("1500.00"));
+        cnyRecord.setCurrency("CNY");
+
         when(minorRepository.findById(1L)).thenReturn(Optional.of(minorCategory));
-        when(recordRepository.save(any(ExpenseRecord.class))).thenReturn(expenseRecord);
+        when(recordRepository.save(any(ExpenseRecord.class))).thenReturn(cnyRecord);
 
         // When
         ExpenseRecordDTO result = expenseService.createExpenseRecord(request);
@@ -241,7 +249,7 @@ class ExpenseServiceTest {
     }
 
     @Test
-    @DisplayName("应该成功创建支出记录（USD币种需转换）")
+    @DisplayName("应该成功创建支出记录（USD币种按原币存储）")
     void shouldCreateExpenseRecordWithUSD() {
         // Given
         CreateExpenseRecordRequest request = new CreateExpenseRecordRequest();
@@ -253,10 +261,6 @@ class ExpenseServiceTest {
         request.setCurrency("USD");
         request.setExpenseType("FIXED_DAILY");
 
-        ExchangeRate usdRate = new ExchangeRate();
-        usdRate.setCurrency("USD");
-        usdRate.setRateToUsd(BigDecimal.ONE);
-
         ExpenseRecord usdRecord = new ExpenseRecord();
         usdRecord.setId(2L);
         usdRecord.setAmount(new BigDecimal("200.00"));
@@ -265,8 +269,6 @@ class ExpenseServiceTest {
         usdRecord.setMinorCategory(minorCategory);
 
         when(minorRepository.findById(1L)).thenReturn(Optional.of(minorCategory));
-        when(exchangeRateRepository.findLatestRateByCurrencyAndDate(eq("USD"), any(LocalDate.class)))
-            .thenReturn(Arrays.asList(usdRate));
         when(recordRepository.save(any(ExpenseRecord.class))).thenReturn(usdRecord);
 
         // When
@@ -275,7 +277,8 @@ class ExpenseServiceTest {
         // Then
         assertNotNull(result);
         assertEquals("USD", result.getCurrency());
-        verify(exchangeRateRepository).findLatestRateByCurrencyAndDate(eq("USD"), any(LocalDate.class));
+        assertEquals(new BigDecimal("200.00"), result.getAmount());
+        verify(recordRepository).save(any(ExpenseRecord.class));
     }
 
     @Test
@@ -296,8 +299,9 @@ class ExpenseServiceTest {
         batchRequest.setRecords(Arrays.asList(record1));
 
         when(minorRepository.findById(1L)).thenReturn(Optional.of(minorCategory));
-        when(recordRepository.findByFamilyIdAndExpensePeriodAndMinorCategoryId(anyLong(), anyString(), anyLong()))
-            .thenReturn(Collections.emptyList());
+        when(recordRepository.findByFamilyIdAndExpensePeriodAndMinorCategoryIdAndCurrency(
+                anyLong(), anyString(), anyLong(), anyString()))
+            .thenReturn(Optional.empty());
         when(recordRepository.save(any(ExpenseRecord.class))).thenReturn(expenseRecord);
 
         // When
@@ -335,38 +339,30 @@ class ExpenseServiceTest {
     @Test
     @DisplayName("应该成功删除支出记录")
     void shouldDeleteExpenseRecord() {
-        // Given - No mock needed, Service directly calls deleteById
+        // Given
+        expenseRecord.setFamilyId(1L);
+        when(recordRepository.findById(1L)).thenReturn(Optional.of(expenseRecord));
 
         // When
         expenseService.deleteExpenseRecord(1L);
 
         // Then
+        // 校验类型而不是 any(): 传成 EXPENSE_DETAIL 的话这条删除就绕过保护了，
+        // 而用 any() 的断言照样绿
+        verify(dataProtectionService).validateDeleteOperation(
+            eq(1L), eq(ProtectedDataType.EXPENSE_RECORD), anyString());
         verify(recordRepository).deleteById(1L);
     }
 
-    // Note: deleteExpenseRecord doesn't check existence - it directly calls deleteById
-    // This is acceptable as deleteById is idempotent (deleting non-existent record is no-op)
-
     @Test
-    @DisplayName("汇率不存在时应该抛出异常")
-    void shouldThrowExceptionWhenExchangeRateNotFound() {
+    @DisplayName("删除不存在的支出记录应该抛出异常")
+    void shouldThrowWhenDeletingMissingExpenseRecord() {
         // Given
-        CreateExpenseRecordRequest request = new CreateExpenseRecordRequest();
-        request.setFamilyId(1L);
-        request.setUserId(1L);
-        request.setExpensePeriod("2024-12");
-        request.setMinorCategoryId(1L);
-        request.setAmount(new BigDecimal("200.00"));
-        request.setCurrency("EUR"); // 不存在的币种
-        request.setExpenseType("FIXED_DAILY");
-
-        when(minorRepository.findById(1L)).thenReturn(Optional.of(minorCategory));
-        when(exchangeRateRepository.findLatestRateByCurrencyAndDate(eq("EUR"), any(LocalDate.class)))
-            .thenReturn(Collections.emptyList());
+        when(recordRepository.findById(99L)).thenReturn(Optional.empty());
 
         // When & Then
-        assertThrows(IllegalArgumentException.class, () -> {
-            expenseService.createExpenseRecord(request);
-        });
+        assertThrows(IllegalArgumentException.class, () -> expenseService.deleteExpenseRecord(99L));
+        verify(recordRepository, never()).deleteById(anyLong());
     }
+
 }

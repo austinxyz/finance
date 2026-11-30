@@ -4,12 +4,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.finance.app.controller.ExpenseController;
 import com.finance.app.dto.expense.*;
 import com.finance.app.model.ExpenseRecord;
+import com.finance.app.security.AuthHelper;
 import com.finance.app.service.expense.ExpenseService;
 import com.finance.app.security.AuthHelper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
@@ -27,7 +29,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(ExpenseController.class)
+@WebMvcTest(value = ExpenseController.class, excludeAutoConfiguration = SecurityAutoConfiguration.class)
 @DisplayName("ExpenseController Tests")
 class ExpenseControllerTest {
 
@@ -191,9 +193,10 @@ class ExpenseControllerTest {
         request.setExpensePeriod("2024-12");
         request.setMinorCategoryId(1L);
         request.setAmount(new BigDecimal("1500.00"));
-        request.setCurrency("CNY");
+        request.setCurrency("USD");
         request.setExpenseType("FIXED_DAILY");
 
+        when(authHelper.getFamilyIdFromAuth(any())).thenReturn(1L);
         when(expenseService.createExpenseRecord(any(CreateExpenseRecordRequest.class)))
                 .thenReturn(recordDTO);
 
@@ -206,7 +209,7 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.message").value("支出记录创建成功"))
                 .andExpect(jsonPath("$.data.expensePeriod").value("2024-12"))
                 .andExpect(jsonPath("$.data.amount").value(1500.00))
-                .andExpect(jsonPath("$.data.currency").value("CNY"))
+                .andExpect(jsonPath("$.data.currency").value("USD"))
                 .andExpect(jsonPath("$.data.majorCategoryName").value("食"))
                 .andExpect(jsonPath("$.data.minorCategoryName").value("外出就餐"));
 
@@ -230,6 +233,7 @@ class ExpenseControllerTest {
 
         batchRequest.setRecords(Arrays.asList(record1));
 
+        when(authHelper.getFamilyIdFromAuth(any())).thenReturn(1L);
         when(expenseService.batchSaveExpenseRecords(any(BatchExpenseRecordRequest.class)))
                 .thenReturn(Arrays.asList(recordDTO));
 
@@ -250,6 +254,7 @@ class ExpenseControllerTest {
     @DisplayName("GET /api/expenses/records - 应该查询指定期间的记录")
     void shouldGetExpenseRecordsByPeriod() throws Exception {
         // Given
+        when(authHelper.getAuthorizedFamilyId(any(), eq(1L))).thenReturn(1L);
         when(expenseService.getExpenseRecordsByPeriod(1L, "2024-12"))
                 .thenReturn(Arrays.asList(recordDTO));
 
@@ -264,6 +269,7 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.data[0].expensePeriod").value("2024-12"))
                 .andExpect(jsonPath("$.data[0].amount").value(1500.00));
 
+        verify(authHelper).getAuthorizedFamilyId(any(), eq(1L));
         verify(expenseService).getExpenseRecordsByPeriod(1L, "2024-12");
     }
 
@@ -271,6 +277,7 @@ class ExpenseControllerTest {
     @DisplayName("GET /api/expenses/records/range - 应该查询期间范围的记录")
     void shouldGetExpenseRecordsByRange() throws Exception {
         // Given
+        when(authHelper.getAuthorizedFamilyId(any(), eq(1L))).thenReturn(1L);
         when(expenseService.getExpenseRecordsByPeriodRange(1L, "2024-01", "2024-12"))
                 .thenReturn(Arrays.asList(recordDTO));
 
@@ -284,6 +291,7 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.data").isArray())
                 .andExpect(jsonPath("$.data", hasSize(1)));
 
+        verify(authHelper).getAuthorizedFamilyId(any(), eq(1L));
         verify(expenseService).getExpenseRecordsByPeriodRange(1L, "2024-01", "2024-12");
     }
 
@@ -301,6 +309,7 @@ class ExpenseControllerTest {
         updatedRecord.setAmount(new BigDecimal("2000.00"));
         updatedRecord.setExpenseType("LARGE_IRREGULAR");
 
+        when(expenseService.getExpenseRecordById(1L)).thenReturn(recordDTO);
         when(expenseService.updateExpenseRecord(eq(1L), any(UpdateExpenseRecordRequest.class)))
                 .thenReturn(updatedRecord);
 
@@ -314,6 +323,7 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.data.amount").value(2000.00))
                 .andExpect(jsonPath("$.data.expenseType").value("LARGE_IRREGULAR"));
 
+        verify(authHelper).requireFamilyAccess(any(), eq(recordDTO.getFamilyId()));
         verify(expenseService).updateExpenseRecord(eq(1L), any(UpdateExpenseRecordRequest.class));
     }
 
@@ -321,6 +331,7 @@ class ExpenseControllerTest {
     @DisplayName("DELETE /api/expenses/records/{id} - 应该成功删除记录")
     void shouldDeleteExpenseRecord() throws Exception {
         // Given
+        when(expenseService.getExpenseRecordById(1L)).thenReturn(recordDTO);
         doNothing().when(expenseService).deleteExpenseRecord(1L);
 
         // When & Then
@@ -329,6 +340,7 @@ class ExpenseControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value("支出记录删除成功"));
 
+        verify(authHelper).requireFamilyAccess(any(), eq(recordDTO.getFamilyId()));
         verify(expenseService).deleteExpenseRecord(1L);
     }
 

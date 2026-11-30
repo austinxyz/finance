@@ -26,7 +26,6 @@ public class ExpenseService {
     private final DetailBackedPeriodGuard detailBackedPeriodGuard;
     private final ExpenseCategoryMinorRepository minorCategoryRepository;
     private final ExpenseRecordRepository expenseRecordRepository;
-    private final ExchangeRateRepository exchangeRateRepository;
     private final com.finance.app.service.DataProtectionService dataProtectionService;
 
     // ==================== 分类管理 ====================
@@ -347,45 +346,6 @@ public class ExpenseService {
         record.setExpenseMonth(Integer.parseInt(parts[1]));
 
         return record;
-    }
-
-    /**
-     * 计算基准货币金额
-     * 逻辑：查询exchange_rates表，优先使用月末汇率
-     * CNY是基准货币，直接返回
-     * USD是中间货币，需要转换为CNY (USD * 7.0固定汇率)
-     * 其他货币：先转USD，再转CNY
-     */
-    private BigDecimal calculateBaseAmount(BigDecimal amount, String currency, String period) {
-        // CNY是基准货币，直接返回
-        if ("CNY".equals(currency)) {
-            return amount;
-        }
-
-        // USD是中间货币，使用固定汇率转CNY
-        if ("USD".equals(currency)) {
-            BigDecimal usdToCny = BigDecimal.valueOf(7.0); // 固定汇率：1 USD = 7 CNY
-            return amount.multiply(usdToCny);
-        }
-
-        // 其他货币：查询汇率转USD，再转CNY
-        YearMonth ym = YearMonth.parse(period);
-        java.time.LocalDate monthEnd = ym.atEndOfMonth();
-
-        List<ExchangeRate> rates = exchangeRateRepository
-            .findLatestRateByCurrencyAndDate(currency, monthEnd);
-
-        if (rates.isEmpty()) {
-            throw new IllegalArgumentException("找不到" + currency + "的汇率");
-        }
-
-        ExchangeRate rate = rates.get(0);
-
-        // amount * rate_to_usd * usd_to_cny_rate
-        BigDecimal usdAmount = amount.multiply(rate.getRateToUsd());
-        BigDecimal usdToCny = BigDecimal.valueOf(7.0);
-
-        return usdAmount.multiply(usdToCny);
     }
 
     /**

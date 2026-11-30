@@ -29,7 +29,19 @@ public enum ProtectedDataType {
     EXPENSE_DETAIL(true),
 
     /** 由明细派生的聚合开支行 —— 可由明细重算，允许删除。 */
-    DERIVED_EXPENSE_AGGREGATE(true);
+    DERIVED_EXPENSE_AGGREGATE(true),
+
+    /** 投资交易 —— 手输孤本，禁删。 */
+    INVESTMENT_TRANSACTION,
+
+    /** 房产记录 —— 手输孤本，禁删。 */
+    PROPERTY_RECORD,
+
+    /** 开支预算 —— 手输孤本，禁删。 */
+    EXPENSE_BUDGET,
+
+    /** 现金流报告 —— 手输参数的产物，禁删。 */
+    RUNWAY_REPORT;
 
     private final boolean deletableWhenProtected;
 

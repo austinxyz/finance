@@ -1,7 +1,6 @@
 package com.finance.app.service.expense;
 
 import com.finance.app.dto.expense.BatchExpenseRecordRequest;
-import com.finance.app.repository.ExchangeRateRepository;
 import com.finance.app.repository.ExpenseCategoryMajorRepository;
 import com.finance.app.repository.ExpenseCategoryMinorRepository;
 import com.finance.app.repository.ExpensePeriodImportStateRepository;
@@ -42,7 +41,6 @@ class ExpenseServiceDetailBackedGuardTest {
     @Mock private ExpenseCategoryMajorRepository majorCategoryRepository;
     @Mock private ExpenseCategoryMinorRepository minorCategoryRepository;
     @Mock private ExpenseRecordRepository expenseRecordRepository;
-    @Mock private ExchangeRateRepository exchangeRateRepository;
     @Mock private DataProtectionService dataProtectionService;
 
     private ExpenseService expenseService;
@@ -50,8 +48,7 @@ class ExpenseServiceDetailBackedGuardTest {
     @BeforeEach
     void wireService() {
         expenseService = new ExpenseService(majorCategoryRepository, guard,
-                minorCategoryRepository, expenseRecordRepository,
-                exchangeRateRepository, dataProtectionService);
+                minorCategoryRepository, expenseRecordRepository, dataProtectionService);
     }
 
     @Test
