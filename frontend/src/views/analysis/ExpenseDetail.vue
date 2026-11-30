@@ -364,12 +364,18 @@
       class="bg-red-50 border border-red-200 text-red-600 rounded-lg px-3 py-2 text-xs md:text-sm"
     >{{ actionError }}</p>
 
-    <!-- 删除确认 -->
+    <!-- 删除确认。浮层而不是页面流里的一块：列表长的时候，在页底展开的
+         对话框等于屏幕上什么都没发生。 -->
     <div
       v-if="pendingDelete"
-      data-testid="delete-dialog"
-      class="bg-red-50 border border-red-200 rounded-lg p-4 max-w-md"
+      data-testid="delete-overlay"
+      class="fixed inset-0 z-50 flex items-start md:items-center justify-center p-4 bg-black/40 overflow-y-auto"
     >
+      <div
+        data-testid="delete-dialog"
+        class="bg-red-50 border border-red-200 rounded-lg p-4 max-w-md w-full my-auto max-h-full overflow-y-auto"
+        @click.stop
+      >
       <p class="text-xs md:text-sm text-gray-900">
         删除这一笔？<strong>{{ pendingDelete.description }}</strong>
         {{ formatCurrency(pendingDelete.amount, pendingDelete.currency) }}
@@ -390,15 +396,23 @@
           class="px-3 py-1.5 bg-white text-red-600 border border-red-200 rounded-md hover:bg-red-50 text-xs md:text-sm"
           @click="confirmDelete"
         >确认删除</button>
+        </div>
       </div>
     </div>
 
     <!-- 编辑 / 手工新增 -->
     <div
       v-if="editing"
-      data-testid="edit-dialog"
-      class="bg-white border border-gray-300 rounded-lg shadow p-4 md:p-6 max-w-md"
+      data-testid="edit-overlay"
+      class="fixed inset-0 z-50 flex items-start md:items-center justify-center p-4 bg-black/40 overflow-y-auto"
     >
+      <!-- 背景点击不关闭：改到一半误点一下就全没了，且没有任何提示。
+           要退出走「取消」。 -->
+      <div
+        data-testid="edit-dialog"
+        class="bg-white border border-gray-300 rounded-lg shadow p-4 md:p-6 max-w-md w-full my-auto max-h-full overflow-y-auto"
+        @click.stop
+      >
       <h3 class="text-base font-semibold text-gray-900 mb-3">
         {{ editing.id ? '编辑这一笔' : '手工新增一笔' }}
       </h3>
@@ -493,15 +507,21 @@
           class="px-3 py-1.5 bg-primary text-white rounded-md hover:bg-primary/90 text-xs md:text-sm font-medium"
           @click="saveEdit"
         >保存</button>
+        </div>
       </div>
     </div>
 
     <!-- 强制重建弹窗 -->
     <div
       v-if="rebuild.open"
-      data-testid="rebuild-dialog"
-      class="bg-red-50 border border-red-200 rounded-lg p-4 md:p-6 max-w-xl"
+      data-testid="rebuild-overlay"
+      class="fixed inset-0 z-50 flex items-start md:items-center justify-center p-4 bg-black/40 overflow-y-auto"
     >
+      <div
+        data-testid="rebuild-dialog"
+        class="bg-red-50 border border-red-200 rounded-lg p-4 md:p-6 max-w-xl w-full my-auto max-h-full overflow-y-auto"
+        @click.stop
+      >
       <h3 class="text-base font-semibold text-red-600 mb-2">
         强制重建 {{ filters.period }} 的明细
       </h3>
@@ -558,6 +578,7 @@
           class="px-3 py-1.5 bg-white text-red-600 border border-red-200 rounded-md hover:bg-red-50 text-xs md:text-sm"
           @click="confirmRebuild"
         >我明白，继续</button>
+        </div>
       </div>
     </div>
   </div>

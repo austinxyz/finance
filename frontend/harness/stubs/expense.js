@@ -7,7 +7,7 @@ const rows = [
     description: 'SAMPLE GROCERY #1182', sourceHash: 'h1', occurrence: 1, manuallyEdited: false },
   { id: 2, txnDate: '2026-11-05', expensePeriod: '2026-11', minorCategoryId: 82,
     amount: '280.80', currency: 'USD', source: 'chase_checking', account: 'ChaseXXXX',
-    description: 'SAMPLE VALLEY HIGH SCH', sourceHash: 'h2', occurrence: 1, manuallyEdited: true },
+    description: 'SAMPLE VALLEY HIGH SCH', note: '秋季学期，已报销一半', sourceHash: 'h2', occurrence: 1, manuallyEdited: true },
   { id: 3, txnDate: '2026-11-09', expensePeriod: '2026-11', minorCategoryId: 81,
     amount: '-32.50', currency: 'USD', source: 'chase_credit', account: 'ChaseXXXX',
     description: 'SAMPLE RETAIL — REFUND', sourceHash: 'h3', occurrence: 1, manuallyEdited: false },
@@ -54,7 +54,25 @@ export const expenseAnalysisAPI = {
 }
 
 export const expenseDetailAPI = {
-  search: () => ok({ content: rows, totalElements: 327, totalPages: 7, page: 0, size: 50 }),
+  search: () => ok({
+    content: rows,
+    totalElements: 327,
+    totalPages: 7,
+    page: 0,
+    size: 50,
+    // 全量合计：远大于这一页的和，正是这个字段存在的理由
+    totals: [
+      { currency: 'USD', amount: '11463.97' },
+      { currency: 'CNY', amount: '30298.47' }
+    ],
+    majorTotals: [
+      { majorCategoryId: 10, currency: 'USD', amount: '1363.23' },
+      { majorCategoryId: 20, currency: 'USD', amount: '3762.25' },
+      { majorCategoryId: 20, currency: 'CNY', amount: '30298.47' },
+      { majorCategoryId: 30, currency: 'USD', amount: '280.80' }
+    ]
+  }),
+  getSources: () => ok(['boa_checking', 'chase_checking', 'chase_credit', 'venmo', 'MANUAL']),
   getPeriodStatus: (period) => ok({
     period,
     status: period === '2024-06' ? 'NEVER_IMPORTED' : 'HAS_DETAIL',

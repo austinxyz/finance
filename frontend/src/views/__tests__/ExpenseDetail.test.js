@@ -664,4 +664,63 @@ describe('ExpenseDetail', () => {
       expect(expenseDetailAPI.search.mock.calls[0][0].majorCategoryId).toBeUndefined()
     })
   })
+
+  describe('对话框是浮层，不在页面底部', () => {
+    const overlayOf = (wrapper, name) => wrapper.find(`[data-testid="${name}-overlay"]`)
+
+    it('编辑框浮在视口里，不用滚到页底才看得见', async () => {
+      // 一屏 50 笔的时候，点第 3 行的「改」，编辑框出现在页面最底下 ——
+      // 屏幕上什么都没变，看着像没反应
+      const wrapper = await mountPage({ cats: CATEGORIES })
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await flushPromises()
+
+      const overlay = overlayOf(wrapper, 'edit')
+      expect(overlay.exists()).toBe(true)
+      expect(overlay.classes()).toContain('fixed')
+    })
+
+    it('删除确认同样是浮层', async () => {
+      const wrapper = await mountPage({ cats: CATEGORIES })
+      await wrapper.find('[data-testid="delete-1"]').trigger('click')
+      await flushPromises()
+
+      expect(overlayOf(wrapper, 'delete').classes()).toContain('fixed')
+    })
+
+    it('重建弹窗同样是浮层', async () => {
+      const wrapper = await mountPage({ cats: CATEGORIES })
+      expenseDetailAPI.getRebuildPreview.mockResolvedValue(
+        ok({ manualEditCount: 0, losses: [] })
+      )
+      await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
+      await flushPromises()
+
+      expect(overlayOf(wrapper, 'rebuild').classes()).toContain('fixed')
+    })
+
+    it('内容过高时在浮层内部滚动，而不是撑出视口', async () => {
+      const wrapper = await mountPage({ cats: CATEGORIES })
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await flushPromises()
+
+      // 不限高的话，小屏上「保存」按钮会被顶到视口外，而浮层本身不滚
+      expect(wrapper.find('[data-testid="edit-dialog"]').classes())
+        .toEqual(expect.arrayContaining(['overflow-y-auto']))
+    })
+
+    it('点浮层背景不丢弃已填的内容', async () => {
+      // 改了一半误点背景就全没了，而且没有任何提示
+      const wrapper = await mountPage({ cats: CATEGORIES })
+      await wrapper.find('[data-testid="edit-1"]').trigger('click')
+      await flushPromises()
+      await wrapper.find('[data-testid="edit-note"]').setValue('写到一半')
+
+      await overlayOf(wrapper, 'edit').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="edit-dialog"]').exists()).toBe(true)
+      expect(wrapper.find('[data-testid="edit-note"]').element.value).toBe('写到一半')
+    })
+  })
 })
