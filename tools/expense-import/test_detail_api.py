@@ -152,17 +152,35 @@ class TestRebuildPath:
         assert "SAMPLE VALLEY HIGH SCH" in out, "重建前必须把将丢弃的改动摆出来"
         assert ("rebuild_period", "2026-12", 1) in fake.calls
 
-    def test_flags_a_truncated_loss_list(self, monkeypatch, capsys):
-        # 服务端说 3 笔，清单只给了 1 笔 —— 按长度判断会说「没有手工改动」
+    def test_refuses_on_a_truncated_loss_list(self, monkeypatch, capsys):
+        # 服务端说 3 笔，清单只给了 1 笔。重建不可撤销，而用户只看到 1 笔 ——
+        # 让他对着不全的清单签字，和闭着眼睛签没区别。打印警告不够：
+        # 警告在滚动的输出里，确认提示紧跟其后，照样会被一路敲过去。
         fake = FakeClient(preview={"data": {
             "manualEditCount": 3,
             "losses": [{"txnDate": "2026-12-05", "description": "A", "amount": "1.00"}],
         }})
         monkeypatch.setattr("builtins.input", lambda _: "2026-12")
 
-        run._confirm_rebuild(fake, "2026-12")
+        assert run._confirm_rebuild(fake, "2026-12") is False
+        assert "rebuild_period" not in fake.names(), "清单不全时一笔都不该删"
 
-        assert "清单不完整" in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert "清单不完整" in out
+
+    def test_a_complete_loss_list_still_goes_through(self, monkeypatch):
+        # 拒绝的条件是「清单不全」，不是「有手工改动」——
+        # 搞混的话强制重建就彻底没法用了
+        fake = FakeClient(preview={"data": {
+            "manualEditCount": 2,
+            "losses": [
+                {"txnDate": "2026-12-05", "description": "A", "amount": "1.00"},
+                {"txnDate": "2026-12-06", "description": "B", "amount": "2.00"},
+            ],
+        }})
+        monkeypatch.setattr("builtins.input", lambda _: "2026-12")
+
+        assert run._confirm_rebuild(fake, "2026-12") is True
 
     def test_warns_how_to_recover_when_push_fails_after_a_rebuild(self, monkeypatch, capsys):
         # 重建已经清空了该期间，推送又失败 —— 不说这句，用户面对的是

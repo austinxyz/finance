@@ -79,12 +79,12 @@
 - [x] 4.F5 FIX — importDetails 的逐行 findBy 改为按期间一次查询后内存匹配（去掉 N+1）
 - [x] 4.F6 FIX — updateDetail 改用 majorCategoryOf，未知小类应明确失败而不是保留陈旧大类
 - [x] 4.F7 FIX — 补测试：batchSaveExpenseRecords 对已接管期间拒绝写入
-- [ ] 4.G1 FIX — importDetails 去掉逐行 findByFamilyIdAndSourceHashAndOccurrence，一次取回后内存匹配（即真正的 4.F5）；加单次读取的测试
-- [ ] 4.G2 FIX — previewRebuildLosses 与 manualEditCount 只统计 sourceHash 非空的导入笔，纯手工笔不进损失清单；加测试
-- [ ] 4.G3 FIX — 用真正调用 ExpenseService.batchSaveExpenseRecords 的测试替换 batchSavePathIsGuarded，并让测试名与所测一致
-- [ ] 4.G4 FIX — 补 GET /expenses/details?size=500 的控制器测试：回显 size 为 200
-- [ ] 4.G5 FIX — 把 forceRebuildPeriod 的 javadoc 挪回原位；删除未使用的 LocalDate import
-- [ ] 4.G6 FIX — 契约注明 acknowledgedManualEditCount 只是服务端护栏，列清单并确认的交互在前端组验收
+- [x] 4.G1 FIX — importDetails 去掉逐行 findByFamilyIdAndSourceHashAndOccurrence，一次取回后内存匹配（即真正的 4.F5）；加单次读取的测试
+- [x] 4.G2 FIX — previewRebuildLosses 与 manualEditCount 只统计 sourceHash 非空的导入笔，纯手工笔不进损失清单；加测试
+- [x] 4.G3 FIX — 用真正调用 ExpenseService.batchSaveExpenseRecords 的测试替换 batchSavePathIsGuarded，并让测试名与所测一致
+- [x] 4.G4 FIX — 补 GET /expenses/details?size=500 的控制器测试：回显 size 为 200
+- [x] 4.G5 FIX — 把 forceRebuildPeriod 的 javadoc 挪回原位；删除未使用的 LocalDate import
+- [x] 4.G6 FIX — 契约注明 acknowledgedManualEditCount 只是服务端护栏，列清单并确认的交互在前端组验收
 
 ## 5. 导入工具改推明细
 
@@ -103,17 +103,17 @@
 - [x] 5.6 GREEN — `apiclient.push_details()` 打新端点；`run.py --post` 打印「跳过 N 笔手工改动」
 - [x] 5.7 GREEN — `run.py` 增加 `--rebuild` 入口：先拉取并打印将被丢弃的手工改动清单，要求用户输入期间字符串确认
 - [x] 5.E EVAL — spawn evaluator subagent (haiku); reads contracts/group-5.md + spec + design + group diff; invokes superpowers:requesting-code-review (CRITICAL/HIGH = BLOCK); scores Spec/Runtime/Code; total ≥ 80 → PASS; < 80 → append FIX tasks + retry (max 3 attempts, plateau < 5pt = escalate)
-- [ ] 5.F1 FIX — --rebuild 不带 --post 时报错退出或打印警告；加测试
+- [x] 5.F1 FIX — --rebuild 不带 --post 时报错退出或打印警告；加测试
 - [x] 5.F2 FIX — rebuild 之后推送失败时打印恢复指引（去掉 --rebuild 重跑），或改为单次服务端调用；加测试
-- [ ] 5.F3 FIX — _confirm_rebuild 以服务端 manualEditCount 为准：计数 > 0 而清单为空时拒绝执行；加测试
+- [x] 5.F3 FIX — _confirm_rebuild 以服务端 manualEditCount 为准：计数 > 0 而清单为空时拒绝执行；加测试
 - [x] 5.F4 FIX — 序号改为按（来源文件，哈希）计算，而非按期间；加同一来源两个文件的测试
-- [ ] 5.F5 FIX — 补 push_details / rebuild_preview / rebuild_period 请求体、_post 退出码、_confirm_rebuild（patch input）、_report_detail_post 的测试
-- [ ] 5.F6 FIX — 删除 run.py 中未用的 reconcile / apply_plan 导入；决定 _report_post 及 test_cli 用例的去留
+- [x] 5.F5 FIX — 补 push_details / rebuild_preview / rebuild_period 请求体、_post 退出码、_confirm_rebuild（patch input）、_report_detail_post 的测试
+- [x] 5.F6 FIX — 删除 run.py 中未用的 reconcile / apply_plan 导入；决定 _report_post 及 test_cli 用例的去留
 - [x] 5.F7 FIX — 去掉 _confirm_rebuild 中硬编码的「纯手工笔（人民币、现金）」示例文字
 - [x] 5.G1 FIX — 序号恢复为按（来源文件，哈希）计算（契约 D2）；还原 spec 中「该期间内」改写；加同一来源两文件重叠导出的测试（HIGH）
 - [x] 5.G2 FIX — rebuild_period 请求失败时打印恢复指引，并捕获 OSError；加测试（MEDIUM）
 - [x] 5.G3 FIX — 推送报告「远端有、本次未出现」的明细笔数，并说明只有 --rebuild 能清除；或明确删除语义（MEDIUM）
-- [ ] 5.G4 FIX — _confirm_rebuild 同时判断 losses 非空；EOFError 视为取消（LOW）
+- [x] 5.G4 FIX — _confirm_rebuild 同时判断 losses 非空；EOFError 视为取消（LOW）
 
 ## 6. 月度多序列分析端点
 
@@ -197,4 +197,4 @@
 - [x] 9.5 Run frontend test suite — `cd frontend && npm test`，确认无回归
 - [x] 9.6 Run python test suite — `cd tools/expense-import && python -m pytest`，确认 226 个既有测试无回归
 - [x] 9.7 Run superpowers:verification-before-completion（跑上述三套测试命令；`grep -r "console\.log" frontend/src` 确认无遗留调试语句）
-- [ ] 9.8 （可选）手工冒烟：用一个真实月份跑 `run.py <period> --post` → 明细页核对笔数与合计 → 改一笔分类看分析页数字变化 → 重跑导入确认该笔未被覆盖 → 趋势页币种切 `All` 确认曲线在
+- [x] 9.8 （可选，部分完成）手工冒烟：2026-10 已导入 62 笔，13 个 USD 小类与 3 行手工 CNY 聚合逐笔核对通过；「改一笔分类 → 重跑导入确认未被覆盖」与趋势页 All 切换留待线上验证。原计划：用一个真实月份跑 `run.py <period> --post` → 明细页核对笔数与合计 → 改一笔分类看分析页数字变化 → 重跑导入确认该笔未被覆盖 → 趋势页币种切 `All` 确认曲线在

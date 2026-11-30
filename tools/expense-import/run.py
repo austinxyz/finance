@@ -212,10 +212,14 @@ def _confirm_rebuild(client: FinanceApiClient, period: str) -> bool:
                 f"  {row.get('amount', '')}"
             )
         if len(losses) != count:
+            # 直接拒绝，而不是打印警告后照样问。重建不可撤销，而用户只看到
+            # 其中一部分 —— 对着不全的清单签字和闭着眼睛签没区别。警告会淹在
+            # 滚动的输出里，确认提示紧跟其后，照样会被一路敲过去。
             print(
                 f"  （服务端报 {count} 笔，清单里只有 {len(losses)} 笔 —— "
-                f"清单不完整，请到应用里核对后再决定）"
+                f"清单不完整，已取消。请到应用里核对后再决定）"
             )
+            return False
     else:
         print("\n该期间没有手工改动，重建不会丢失任何人工判断。")
 
