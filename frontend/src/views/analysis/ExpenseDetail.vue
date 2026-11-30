@@ -138,19 +138,19 @@
           <div class="text-sm md:text-base font-semibold text-gray-900">{{ totalElements }}</div>
         </div>
         <div class="bg-gray-50 rounded-md px-2 md:px-3 py-2">
-          <div class="text-xs text-gray-600">本页合计</div>
+          <div class="text-xs text-gray-600">合计</div>
           <div
-            v-if="pageTotals.length === 1"
+            v-if="totals.length === 1"
             data-testid="page-total"
             class="text-sm md:text-base font-semibold text-gray-900"
           >
-            {{ formatCurrency(pageTotals[0].amount, pageTotals[0].currency) }}
+            {{ formatCurrency(totals[0].amount, totals[0].currency) }}
           </div>
           <div v-else data-testid="page-total" class="text-sm md:text-base font-semibold text-gray-900">
-            <span v-for="(t, i) in pageTotals" :key="t.currency">
+            <span v-for="(t, i) in totals" :key="t.currency">
               <span v-if="i > 0" class="text-gray-400 mx-1">·</span>{{ formatCurrency(t.amount, t.currency) }}
             </span>
-            <span v-if="pageTotals.length === 0">—</span>
+            <span v-if="totals.length === 0">—</span>
           </div>
         </div>
         <div class="bg-gray-50 rounded-md px-2 md:px-3 py-2">
@@ -630,18 +630,12 @@ const editedCount = computed(
   () => details.value.filter((r) => r.manuallyEdited && r.sourceHash).length
 )
 const manualCount = computed(() => details.value.filter(isManualRow).length)
-// 按币种分开合计。把 ¥2000 和 $100 加成 2100 再标成 USD，是一个
+// 整个筛选结果的合计，由服务端算。前端只有当前页 —— 按页求和会在分页时
+// 给出一个偏小的数，而标题说的是整个期间，且无从看出它是偏小的。
+//
+// 币种分开不合并：把 ¥2000 和 $100 加成 2100 再标成 USD，是一个
 // 看上去完全正常的错数字 —— 折算要用汇率，而前端这里没有汇率。
-const pageTotals = computed(() => {
-  const byCurrency = new Map()
-  for (const row of details.value) {
-    const currency = row.currency || 'USD'
-    byCurrency.set(currency, (byCurrency.get(currency) || 0) + Number(row.amount || 0))
-  }
-  return [...byCurrency.entries()]
-    .map(([currency, amount]) => ({ currency, amount }))
-    .sort((a, b) => a.currency.localeCompare(b.currency))
-})
+const totals = ref([])
 
 const rangeStart = computed(() => (totalElements.value === 0 ? 0 : page.value * pageSize.value + 1))
 const rangeEnd = computed(() =>
@@ -706,11 +700,15 @@ const load = async () => {
       totalPages.value = searchRes.data.totalPages || 1
       // 服务端会把页大小夹到上限，回报的才是实际生效的值
       pageSize.value = searchRes.data.size || PAGE_SIZE
+      // 没给就留空显示「—」。退回本页求和会在分页时给出一个偏小的数，
+      // 而且无从看出它是偏小的。
+      totals.value = searchRes.data.totals || []
     }
   } catch (error) {
     // 静默清空是最坏的失败方式：页面会显示「没有明细」，
     // 而真相是这次没查成 —— 和「这个月真的没花钱」长得一模一样。
     details.value = []
+    totals.value = []
     loadError.value = '加载失败，下面显示的不是这个期间的真实情况'
   } finally {
     loading.value = false

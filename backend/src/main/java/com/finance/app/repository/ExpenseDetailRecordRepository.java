@@ -92,6 +92,36 @@ public interface ExpenseDetailRecordRepository extends JpaRepository<ExpenseDeta
                                      Pageable pageable);
 
     /**
+     * 与 {@link #search} 同条件的按币种求和。
+     *
+     * <p>分页页面上的合计必须覆盖整个结果集 —— 按当前页求和的话，
+     * 用户看到的是「这 50 笔的和」，而标题说的是整个期间。
+     *
+     * <p>币种不合并：不同币种相加得到的数既不是美元也不是人民币。
+     */
+    @Query("SELECT d.currency, SUM(d.amount) FROM ExpenseDetailRecord d " +
+           "WHERE d.familyId = :familyId " +
+           "AND (:expensePeriod IS NULL OR d.expensePeriod = :expensePeriod) " +
+           "AND (:majorCategoryId IS NULL OR d.majorCategoryId = :majorCategoryId) " +
+           "AND (:minorCategoryId IS NULL OR d.minorCategoryId = :minorCategoryId) " +
+           "AND (:currency IS NULL OR d.currency = :currency) " +
+           "AND (:source IS NULL OR d.source = :source) " +
+           "AND (:minAmount IS NULL OR d.amount >= :minAmount) " +
+           "AND (:maxAmount IS NULL OR d.amount <= :maxAmount) " +
+           "AND (:keyword IS NULL OR LOWER(d.description) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
+           "     OR LOWER(d.note) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "GROUP BY d.currency ORDER BY d.currency")
+    List<Object[]> sumByCurrency(@Param("familyId") Long familyId,
+                                 @Param("expensePeriod") String expensePeriod,
+                                 @Param("majorCategoryId") Long majorCategoryId,
+                                 @Param("minorCategoryId") Long minorCategoryId,
+                                 @Param("currency") String currency,
+                                 @Param("source") String source,
+                                 @Param("minAmount") BigDecimal minAmount,
+                                 @Param("maxAmount") BigDecimal maxAmount,
+                                 @Param("keyword") String keyword);
+
+    /**
      * 该家庭实际出现过的来源，去重后按字母序。
      *
      * <p>筛选器的下拉选项取自这里而不是当前页 —— 按当前页取的话，

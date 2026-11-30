@@ -205,6 +205,25 @@ public class ExpenseDetailService {
                 PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), 200)));
     }
 
+    /**
+     * 与 {@link #search} 同条件的全量合计，按币种分开。
+     *
+     * <p>前端只拿得到当前页，算不出整个结果集的和。
+     */
+    @Transactional
+    public List<CurrencyTotal> sumSearch(Long familyId, String period,
+                                         Long majorCategoryId, Long minorCategoryId,
+                                         String currency, String source,
+                                         BigDecimal minAmount, BigDecimal maxAmount,
+                                         String keyword) {
+        return detailRepository.sumByCurrency(familyId, blankToNull(period), majorCategoryId,
+                        minorCategoryId, blankToNull(currency), blankToNull(source),
+                        minAmount, maxAmount, blankToNull(keyword))
+                .stream()
+                .map(row -> new CurrencyTotal((String) row[0], (BigDecimal) row[1]))
+                .collect(Collectors.toList());
+    }
+
     /** 空串当作"没筛这一项"，否则 `currency=""` 会筛出零行而不是不筛。 */
     private String blankToNull(String s) {
         return (s == null || s.isBlank()) ? null : s;

@@ -59,14 +59,21 @@ const CATEGORIES = [
   { id: 20, name: '住', minorCategories: [{ id: 84, name: '租房还贷' }, { id: 82, name: '学费' }] }
 ]
 
-async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [] } = {}) {
+async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [], totals = null } = {}) {
   familyAPI.getDefault.mockResolvedValue(ok({ id: 1, name: 'Austin家' }))
   expenseCategoryAPI.getAll.mockResolvedValue(ok(cats))
   expenseDetailAPI.getPeriodStatus.mockResolvedValue(
     ok({ period: '2026-11', status, drillable: status === 'HAS_DETAIL' })
   )
   expenseDetailAPI.search.mockResolvedValue(
-    ok({ content, totalElements: content.length, totalPages: 1, page: 0, size: 50 })
+    ok({
+      content,
+      totalElements: content.length,
+      totalPages: 1,
+      page: 0,
+      size: 50,
+      totals: totals ?? [{ currency: 'USD', amount: content.length * 84.12 }]
+    })
   )
   expenseDetailAPI.getSources.mockResolvedValue(ok(['chase_checking', 'venmo', 'MANUAL']))
 
@@ -373,11 +380,15 @@ describe('ExpenseDetail', () => {
   })
 
   describe('跨币种与无明细期间', () => {
-    it('本页合计按币种分开，不把人民币加进美元', async () => {
+    it('合计按币种分开，不把人民币加进美元', async () => {
       const wrapper = await mountPage({
         content: [
           ...rows({ id: 1, amount: '100.00', currency: 'USD' }),
           ...rows({ id: 2, amount: '2000.00', currency: 'CNY' })
+        ],
+        totals: [
+          { currency: 'USD', amount: '100.00' },
+          { currency: 'CNY', amount: '2000.00' }
         ]
       })
       const total = wrapper.find('[data-testid="page-total"]').text()
@@ -520,6 +531,43 @@ describe('ExpenseDetail', () => {
     it('列表里要能看到备注', async () => {
       const wrapper = await mountWithCats({ note: '已报销' })
       expect(wrapper.text()).toContain('已报销')
+    })
+  })
+
+  describe('合计覆盖整个筛选结果', () => {
+    it('显示服务端给的全量合计，而不是当前页之和', async () => {
+      // 当前页只有 1 笔 84.12，而整个期间是 11463.97。
+      // 按页求和的话，标题说的是这个期间，数字说的是这 50 笔 —— 对不上
+      const wrapper = await mountPage({
+        content: rows({}),
+        totals: [{ currency: 'USD', amount: '11463.97' }]
+      })
+
+      expect(wrapper.find('[data-testid="page-total"]').text()).toContain('11,463.97')
+      expect(wrapper.text()).not.toContain('本页合计')
+    })
+
+    it('多币种分开列，不相加', async () => {
+      const wrapper = await mountPage({
+        content: rows({}),
+        totals: [
+          { currency: 'USD', amount: '11463.97' },
+          { currency: 'CNY', amount: '30298.47' }
+        ]
+      })
+
+      const text = wrapper.find('[data-testid="page-total"]').text()
+      expect(text).toContain('11,463.97')
+      expect(text).toContain('30,298.47')
+      // 41762.44 = 把人民币当美元加进去，一个看上去完全正常的错数字
+      expect(text).not.toContain('41,762')
+    })
+
+    it('服务端没给合计时显示「—」，不退回本页求和', async () => {
+      // 退回本页求和会在分页时给出一个偏小的数，且无从看出它是偏小的
+      const wrapper = await mountPage({ content: rows({}), totals: [] })
+
+      expect(wrapper.find('[data-testid="page-total"]').text()).toContain('—')
     })
   })
 })

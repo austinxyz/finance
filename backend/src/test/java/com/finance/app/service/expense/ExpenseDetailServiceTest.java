@@ -34,6 +34,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -945,5 +946,63 @@ class ExpenseDetailServiceTest {
 
         assertEquals("已报销", existing.getNote(), "导入更新不得清掉备注");
         assertEquals(0, new BigDecimal("99.99").compareTo(existing.getAmount()), "金额照常更新");
+    }
+
+    // ============ 全量合计 ============
+
+    @Test
+    @DisplayName("合计应该覆盖整个筛选结果，不止当前页")
+    void totalsCoverTheWholeFilteredSet() {
+        // 分页时按当前页求和，用户看到的是「这 50 笔的和」，
+        // 标题却在说这个期间 —— 数字对不上，且看不出为什么。
+        when(detailRepository.sumByCurrency(
+                eq(FAMILY), eq(PERIOD), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull()))
+            .thenReturn(List.<Object[]>of(
+                new Object[]{"USD", new BigDecimal("11463.97")},
+                new Object[]{"CNY", new BigDecimal("30298.47")}));
+
+        List<CurrencyTotal> totals = service.sumSearch(
+            FAMILY, PERIOD, null, null, null, null, null, null, null);
+
+        assertEquals(2, totals.size());
+        assertEquals("USD", totals.get(0).currency());
+        assertEquals(0, new BigDecimal("11463.97").compareTo(totals.get(0).amount()));
+        assertEquals("CNY", totals.get(1).currency());
+        assertEquals(0, new BigDecimal("30298.47").compareTo(totals.get(1).amount()));
+    }
+
+    @Test
+    @DisplayName("合计不得把不同币种加在一起")
+    void totalsNeverMixCurrencies() {
+        // 把 ¥30298 当成 $30298 加进去，得到的数既不是美元也不是人民币，
+        // 而且看上去完全正常
+        when(detailRepository.sumByCurrency(
+                eq(FAMILY), eq(PERIOD), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull()))
+            .thenReturn(List.<Object[]>of(
+                new Object[]{"USD", new BigDecimal("100.00")},
+                new Object[]{"CNY", new BigDecimal("700.00")}));
+
+        List<CurrencyTotal> totals = service.sumSearch(
+            FAMILY, PERIOD, null, null, null, null, null, null, null);
+
+        assertEquals(List.of("USD", "CNY"), totals.stream().map(CurrencyTotal::currency).toList());
+    }
+
+    @Test
+    @DisplayName("空串筛选项在求和时同样当作没筛")
+    void blankFiltersAreNotTreatedAsEmptyMatchesWhenSumming() {
+        // search 里已经处理了这一点。求和走另一条查询，漏了的话
+        // 合计会是 0 而列表有行 —— 两个数字自相矛盾。
+        when(detailRepository.sumByCurrency(
+                eq(FAMILY), eq(PERIOD), isNull(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull()))
+            .thenReturn(List.<Object[]>of(new Object[]{"USD", new BigDecimal("1.00")}));
+
+        List<CurrencyTotal> totals = service.sumSearch(
+            FAMILY, PERIOD, null, null, "", "", null, null, "  ");
+
+        assertEquals(1, totals.size());
     }
 }

@@ -135,6 +135,10 @@ public class ExpenseDetailController {
             // 回报实际生效的页大小，不是请求值 —— service 会把它夹到 1..200，
             // 原样回显会让调用方以为自己要的 500 条生效了
             data.put("size", result.getSize());
+            // 整个筛选结果的合计，不是当前页的 —— 前端只有这一页，自己算不出来
+            data.put("totals", detailService.sumSearch(
+                    targetFamily, effectivePeriod, majorCategoryId, minorCategoryId,
+                    currency, source, minAmount, maxAmount, keyword));
             return ResponseEntity.ok(ok(data));
     }
 
