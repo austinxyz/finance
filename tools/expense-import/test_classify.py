@@ -256,6 +256,47 @@ class TestShippedRules(unittest.TestCase):
         self.assertIs(result.action, Action.TRANSFER)
 
 
+class TestAugustMerchants(unittest.TestCase):
+    """2026-08 跑出来的未匹配笔。"""
+
+    def setUp(self) -> None:
+        from importer.report import Categories
+
+        here = Path(__file__).parent
+        cats = Categories.load(here / "categories.toml")
+        self.rules = load_rules(here / "rules.toml", valid_categories=cats.ids)
+
+    def one_paypal(self, desc: str, amount: str):
+        row = Txn(
+            source="paypal",
+            account="paypal",
+            txn_date=date(2026, 8, 25),
+            description=desc,
+            amount=Decimal(amount),
+            raw_type="Mobile Payment",
+        )
+        [result] = classify([row], self.rules)
+        return result
+
+    def test_jifeng_li_payment_is_a_utility_bill(self) -> None:
+        result = self.one_paypal("Jifeng Li Mobile Payment", "-243.15")
+        self.assertEqual(result.action, "EXPENSE")
+        self.assertEqual(result.minor_category_id, 68)
+
+    def test_inbound_payment_from_the_same_person_is_not_a_utility_bill(self) -> None:
+        """收到的钱不是开支。"Mobile Payment" 两个方向都出现，
+        不限方向的话退款/收款会变成一笔负开支，把当月水电煤冲低 ——
+        类目不会看起来坏掉，只是偏小，和 Shihe Cao 那次一模一样。"""
+        result = self.one_paypal("Jifeng Li Mobile Payment", "243.15")
+        self.assertNotEqual(result.minor_category_id, 68)
+
+    def test_other_peoples_mobile_payments_stay_unmatched(self) -> None:
+        """规则认的是这一个人，不是 "Mobile Payment" 这个后缀。
+        放宽成后缀匹配，所有人对人付款都会被归成水电煤。"""
+        result = self.one_paypal("Someone Else Mobile Payment", "-50.00")
+        self.assertNotEqual(result.minor_category_id, 68)
+
+
 if __name__ == "__main__":
     unittest.main()
 

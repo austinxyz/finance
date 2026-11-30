@@ -180,6 +180,14 @@ action = "EXPENSE"
 category = 68
 
 [[rule]]
+name = "utility-shared-bill-payer"
+desc = '(?i)^jifeng li\b'
+direction = "out"
+action = "EXPENSE"
+category = 68
+note = "代缴的水电煤，按人付款，描述里只有人名"
+
+[[rule]]
 name = "utility-internet-phone"
 desc = '(?i)(comcast|xfinity|at&?t|verizon|t-?mobile|sprint|astound|sonic\.net)'
 action = "EXPENSE"
