@@ -1005,4 +1005,58 @@ class ExpenseDetailServiceTest {
 
         assertEquals(1, totals.size());
     }
+
+    // ============ 大类合计 ============
+
+    @Test
+    @DisplayName("大类合计按大类与币种分组")
+    void majorTotalsGroupByCategoryAndCurrency() {
+        when(detailRepository.sumByMajorCategory(
+                eq(FAMILY), eq(PERIOD), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull()))
+            .thenReturn(List.<Object[]>of(
+                new Object[]{10L, "USD", new BigDecimal("1363.23")},
+                new Object[]{20L, "CNY", new BigDecimal("5798.47")},
+                new Object[]{20L, "USD", new BigDecimal("3408.81")}));
+
+        List<MajorCategoryTotal> totals = service.sumByMajor(
+            FAMILY, PERIOD, null, null, null, null, null, null);
+
+        assertEquals(3, totals.size());
+        assertEquals(10L, totals.get(0).majorCategoryId());
+        assertEquals("USD", totals.get(0).currency());
+        assertEquals(0, new BigDecimal("5798.47").compareTo(totals.get(1).amount()));
+    }
+
+    @Test
+    @DisplayName("大类合计不受「已选大类」影响，否则选中后就切不到别的大类")
+    void majorTotalsIgnoreTheSelectedMajorFilter() {
+        // 合计条是导航用的。受自己影响的话，点了「食」之后条上只剩「食」一条，
+        // 想看「住」得先清筛选 —— 这个入口就失去了意义。
+        when(detailRepository.sumByMajorCategory(
+                any(), any(), any(), any(), any(), any(), any(), any()))
+            .thenReturn(List.<Object[]>of(
+                new Object[]{10L, "USD", new BigDecimal("1.00")},
+                new Object[]{20L, "USD", new BigDecimal("2.00")}));
+
+        List<MajorCategoryTotal> totals = service.sumByMajor(
+            FAMILY, PERIOD, null, null, null, null, null, null);
+
+        assertEquals(2, totals.size(), "选中一个大类时，其余大类仍要在条上");
+        // 签名里根本没有 majorCategoryId 这一项 —— 传不进去就不会被误用
+    }
+
+    @Test
+    @DisplayName("大类合计同样把空串当作没筛")
+    void majorTotalsTreatBlankFiltersAsAbsent() {
+        when(detailRepository.sumByMajorCategory(
+                eq(FAMILY), eq(PERIOD), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull()))
+            .thenReturn(List.<Object[]>of(new Object[]{10L, "USD", new BigDecimal("1.00")}));
+
+        List<MajorCategoryTotal> totals = service.sumByMajor(
+            FAMILY, PERIOD, null, "", "", null, null, "  ");
+
+        assertEquals(1, totals.size());
+    }
 }

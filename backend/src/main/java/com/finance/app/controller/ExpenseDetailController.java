@@ -139,6 +139,11 @@ public class ExpenseDetailController {
             data.put("totals", detailService.sumSearch(
                     targetFamily, effectivePeriod, majorCategoryId, minorCategoryId,
                     currency, source, minAmount, maxAmount, keyword));
+            // 大类合计条，刻意不传 majorCategoryId：选中一个大类之后，
+            // 条上仍要能看到并切到其余大类
+            data.put("majorTotals", detailService.sumByMajor(
+                    targetFamily, effectivePeriod, minorCategoryId,
+                    currency, source, minAmount, maxAmount, keyword));
             return ResponseEntity.ok(ok(data));
     }
 

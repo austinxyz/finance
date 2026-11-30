@@ -122,6 +122,34 @@ public interface ExpenseDetailRecordRepository extends JpaRepository<ExpenseDeta
                                  @Param("keyword") String keyword);
 
     /**
+     * 按大类与币种求和，用于明细页顶部的大类合计条。
+     *
+     * <p><b>参数里没有 majorCategoryId，这是有意的。</b>合计条是导航用的：
+     * 受自己影响的话，点了「食」之后条上只剩「食」一条，想看「住」得先清筛选。
+     * 签名里不给这一项，就不会被误接上去。
+     */
+    @Query("SELECT d.majorCategoryId, d.currency, SUM(d.amount) FROM ExpenseDetailRecord d " +
+           "WHERE d.familyId = :familyId " +
+           "AND (:expensePeriod IS NULL OR d.expensePeriod = :expensePeriod) " +
+           "AND (:minorCategoryId IS NULL OR d.minorCategoryId = :minorCategoryId) " +
+           "AND (:currency IS NULL OR d.currency = :currency) " +
+           "AND (:source IS NULL OR d.source = :source) " +
+           "AND (:minAmount IS NULL OR d.amount >= :minAmount) " +
+           "AND (:maxAmount IS NULL OR d.amount <= :maxAmount) " +
+           "AND (:keyword IS NULL OR LOWER(d.description) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
+           "     OR LOWER(d.note) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
+           "GROUP BY d.majorCategoryId, d.currency " +
+           "ORDER BY d.majorCategoryId, d.currency")
+    List<Object[]> sumByMajorCategory(@Param("familyId") Long familyId,
+                                      @Param("expensePeriod") String expensePeriod,
+                                      @Param("minorCategoryId") Long minorCategoryId,
+                                      @Param("currency") String currency,
+                                      @Param("source") String source,
+                                      @Param("minAmount") BigDecimal minAmount,
+                                      @Param("maxAmount") BigDecimal maxAmount,
+                                      @Param("keyword") String keyword);
+
+    /**
      * 该家庭实际出现过的来源，去重后按字母序。
      *
      * <p>筛选器的下拉选项取自这里而不是当前页 —— 按当前页取的话，

@@ -130,6 +130,32 @@
         </button>
       </div>
 
+      <!-- 大类合计条。点一下按该大类筛明细，再点取消。
+           合计本身不受选中影响 —— 否则选完就切不到别的大类了。 -->
+      <div
+        v-if="majorTotalGroups.length"
+        data-testid="major-totals"
+        class="flex flex-wrap gap-2 mt-3"
+      >
+        <button
+          v-for="g in majorTotalGroups"
+          :key="g.id"
+          :data-testid="`major-total-${g.id}`"
+          :class="[
+            'text-left px-2 md:px-3 py-2 rounded-md border text-xs md:text-sm',
+            filters.majorCategoryId === g.id
+              ? 'bg-primary/10 border-primary text-primary'
+              : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50'
+          ]"
+          @click="selectMajor(g.id)"
+        >
+          <span class="font-medium">{{ g.name }}</span>
+          <span v-for="a in g.amounts" :key="a.currency" class="block font-semibold">
+            {{ formatCurrency(a.amount, a.currency) }}
+          </span>
+        </button>
+      </div>
+
       <!-- 统计。无明细期间不显示 —— 摆一排 0 会让人以为「这个月没花钱」，
            而真相是这个月的数字在聚合里，只是没有逐笔数据。 -->
       <div v-if="periodStatus !== 'NEVER_IMPORTED'" data-testid="stats" class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-3">
@@ -575,6 +601,7 @@ const filtersOpen = ref(false)
 const filters = reactive({
   period: currentPeriod(),
   currency: '',
+  majorCategoryId: null,
   minorCategoryId: null,
   source: '',
   minAmount: '',
@@ -636,6 +663,39 @@ const manualCount = computed(() => details.value.filter(isManualRow).length)
 // 币种分开不合并：把 ¥2000 和 $100 加成 2100 再标成 USD，是一个
 // 看上去完全正常的错数字 —— 折算要用汇率，而前端这里没有汇率。
 const totals = ref([])
+// 大类合计条。服务端算这一条时刻意忽略 majorCategoryId —— 选中「住」之后
+// 条上仍要有「食」，否则想换个大类得先清筛选。
+const majorTotals = ref([])
+
+const majorName = (id) => {
+  const major = categories.value.find((m) => m.id === id)
+  return major ? major.name : `#${id}`
+}
+
+// 一个大类可能有多个币种，各算一行 —— 合成一行就得折算，
+// 而前端这里没有汇率。
+const majorTotalGroups = computed(() => {
+  const byMajor = new Map()
+  for (const row of majorTotals.value) {
+    const list = byMajor.get(row.majorCategoryId) || []
+    list.push(row)
+    byMajor.set(row.majorCategoryId, list)
+  }
+  return [...byMajor.entries()].map(([id, amounts]) => ({
+    id,
+    name: majorName(id),
+    amounts
+  }))
+})
+
+const selectMajor = async (id) => {
+  // 再点一次取消。筛着筛着忘了自己筛过，是这类条最常见的困惑。
+  filters.majorCategoryId = filters.majorCategoryId === id ? null : id
+  // 不回首页的话，停在第 3 页再筛出只有 2 页的结果会显示一张空表 ——
+  // 看上去就是「这个大类没有明细」。
+  page.value = 0
+  await load()
+}
 
 const rangeStart = computed(() => (totalElements.value === 0 ? 0 : page.value * pageSize.value + 1))
 const rangeEnd = computed(() =>
@@ -653,6 +713,7 @@ const searchParams = () => {
   const params = { familyId: familyId.value, page: page.value, size: pageSize.value }
   if (filters.period) params.period = filters.period
   if (filters.currency) params.currency = filters.currency
+  if (filters.majorCategoryId) params.majorCategoryId = filters.majorCategoryId
   if (filters.minorCategoryId) params.minorCategoryId = filters.minorCategoryId
   if (filters.source) params.source = filters.source
   if (filters.minAmount !== '') params.minAmount = filters.minAmount
@@ -703,12 +764,14 @@ const load = async () => {
       // 没给就留空显示「—」。退回本页求和会在分页时给出一个偏小的数，
       // 而且无从看出它是偏小的。
       totals.value = searchRes.data.totals || []
+      majorTotals.value = searchRes.data.majorTotals || []
     }
   } catch (error) {
     // 静默清空是最坏的失败方式：页面会显示「没有明细」，
     // 而真相是这次没查成 —— 和「这个月真的没花钱」长得一模一样。
     details.value = []
     totals.value = []
+    majorTotals.value = []
     loadError.value = '加载失败，下面显示的不是这个期间的真实情况'
   } finally {
     loading.value = false
@@ -723,6 +786,7 @@ const goPage = async (next) => {
 
 const clearFilters = async () => {
   filters.currency = ''
+  filters.majorCategoryId = null
   filters.minorCategoryId = null
   filters.source = ''
   filters.minAmount = ''

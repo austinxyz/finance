@@ -59,7 +59,7 @@ const CATEGORIES = [
   { id: 20, name: '住', minorCategories: [{ id: 84, name: '租房还贷' }, { id: 82, name: '学费' }] }
 ]
 
-async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [], totals = null } = {}) {
+async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [], totals = null, majorTotals = [], pages = 1 } = {}) {
   familyAPI.getDefault.mockResolvedValue(ok({ id: 1, name: 'Austin家' }))
   expenseCategoryAPI.getAll.mockResolvedValue(ok(cats))
   expenseDetailAPI.getPeriodStatus.mockResolvedValue(
@@ -69,10 +69,11 @@ async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [],
     ok({
       content,
       totalElements: content.length,
-      totalPages: 1,
+      totalPages: pages,
       page: 0,
       size: 50,
-      totals: totals ?? [{ currency: 'USD', amount: content.length * 84.12 }]
+      totals: totals ?? [{ currency: 'USD', amount: content.length * 84.12 }],
+      majorTotals
     })
   )
   expenseDetailAPI.getSources.mockResolvedValue(ok(['chase_checking', 'venmo', 'MANUAL']))
@@ -568,6 +569,99 @@ describe('ExpenseDetail', () => {
       const wrapper = await mountPage({ content: rows({}), totals: [] })
 
       expect(wrapper.find('[data-testid="page-total"]').text()).toContain('—')
+    })
+  })
+
+  describe('大类合计与钻取', () => {
+    const MAJORS = [
+      { majorCategoryId: 10, currency: 'USD', amount: '1363.23' },
+      { majorCategoryId: 20, currency: 'USD', amount: '3408.81' },
+      { majorCategoryId: 20, currency: 'CNY', amount: '5798.47' }
+    ]
+
+    const mountWithMajors = () =>
+      mountPage({ cats: CATEGORIES, majorTotals: MAJORS })
+
+    it('按大类列出合计，用大类名而不是 id', async () => {
+      const wrapper = await mountWithMajors()
+      const bar = wrapper.find('[data-testid="major-totals"]')
+
+      expect(bar.text()).toContain('食')
+      expect(bar.text()).toContain('住')
+      expect(bar.text()).not.toContain('major')
+      expect(bar.text()).not.toContain('#10')
+    })
+
+    it('同一大类的多币种各列一行，不相加', async () => {
+      const wrapper = await mountWithMajors()
+      const housing = wrapper.find('[data-testid="major-total-20"]')
+
+      expect(housing.text()).toContain('3,408.81')
+      expect(housing.text()).toContain('5,798.47')
+      // 9207.28 = 把人民币当美元加进去
+      expect(housing.text()).not.toContain('9,207')
+    })
+
+    it('点大类会按它筛明细', async () => {
+      const wrapper = await mountWithMajors()
+      expenseDetailAPI.search.mockClear()
+
+      await wrapper.find('[data-testid="major-total-20"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.search.mock.calls[0][0].majorCategoryId).toBe(20)
+    })
+
+    it('点大类时回到第一页', async () => {
+      // 停在第 3 页再筛出只有 2 页的结果，会显示一张空表 ——
+      // 看上去就是「这个大类没有明细」。所以必须先离开第 0 页再点。
+      const wrapper = await mountPage({
+        cats: CATEGORIES,
+        majorTotals: MAJORS,
+        content: rows({}),
+        pages: 3
+      })
+      await wrapper.find('[data-testid="next-page"]').trigger('click')
+      await flushPromises()
+      expect(expenseDetailAPI.search.mock.calls.at(-1)[0].page).toBe(1)
+
+      expenseDetailAPI.search.mockClear()
+      await wrapper.find('[data-testid="major-total-20"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.search.mock.calls[0][0].page).toBe(0)
+    })
+
+    it('选中后其余大类仍在条上，可以直接切过去', async () => {
+      const wrapper = await mountWithMajors()
+      await wrapper.find('[data-testid="major-total-20"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="major-total-10"]').exists()).toBe(true)
+    })
+
+    it('再点一次取消筛选', async () => {
+      const wrapper = await mountWithMajors()
+      await wrapper.find('[data-testid="major-total-20"]').trigger('click')
+      await flushPromises()
+      expenseDetailAPI.search.mockClear()
+
+      await wrapper.find('[data-testid="major-total-20"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.search.mock.calls[0][0].majorCategoryId).toBeUndefined()
+    })
+
+    it('清空筛选时一并清掉选中的大类', async () => {
+      const wrapper = await mountWithMajors()
+      await wrapper.find('[data-testid="major-total-20"]').trigger('click')
+      await flushPromises()
+      expenseDetailAPI.search.mockClear()
+
+      await wrapper.find('[data-testid="filter-clear"]').trigger('click')
+      await flushPromises()
+
+      expect(expenseDetailAPI.search.mock.calls[0][0].majorCategoryId).toBeUndefined()
     })
   })
 })

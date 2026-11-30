@@ -224,6 +224,24 @@ public class ExpenseDetailService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * 大类合计条。不接受 majorCategoryId —— 见
+     * {@link ExpenseDetailRecordRepository#sumByMajorCategory}。
+     */
+    @Transactional
+    public List<MajorCategoryTotal> sumByMajor(Long familyId, String period,
+                                               Long minorCategoryId, String currency,
+                                               String source, BigDecimal minAmount,
+                                               BigDecimal maxAmount, String keyword) {
+        return detailRepository.sumByMajorCategory(familyId, blankToNull(period), minorCategoryId,
+                        blankToNull(currency), blankToNull(source),
+                        minAmount, maxAmount, blankToNull(keyword))
+                .stream()
+                .map(row -> new MajorCategoryTotal(
+                        (Long) row[0], (String) row[1], (BigDecimal) row[2]))
+                .collect(Collectors.toList());
+    }
+
     /** 空串当作"没筛这一项"，否则 `currency=""` 会筛出零行而不是不筛。 */
     private String blankToNull(String s) {
         return (s == null || s.isBlank()) ? null : s;
