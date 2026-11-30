@@ -202,6 +202,27 @@ family 1（Austin家）开着这个标志。**端点存在 ≠ 策略允许** �
 **登录 401 但密码没错** → 应用账号（`users.username`，如 `AustinXu`）
 与数据库账号（`backend/.env` 的 `DB_USER`，如 `austinxu`）是两回事，大小写也可能不同。
 
+**新实体在 NAS 上报「Table doesn't exist」，本地却没事** → `ddl-auto=update`
+在 NAS 上**没有建表**（原因未查明，疑似 DB 用户缺 CREATE 权限）。应用照常启动 ——
+Hibernate 建表失败不致命，只在启动日志里留一行。部署带新实体的版本后，
+先 `docker-compose logs backend | grep -i "GenerationTarget\|Unsuccessful"`，
+别等接口 400 才发现。补救：手写 DDL 放 `backend/src/main/resources/db/migration/`
+（跟已有的 `V19`/`V20` 编号走，仓库 `.gitignore` 屏蔽 `*.sql`，提交要 `git add -f`）。
+
+**重算聚合时只能归零 `expense_records.derived = 1` 的行** → `derived = 0` 是
+手工维护的值。真实数据里每个月的房贷既有一行 CNY 也有一行 USD，而 CSV 只有 USD；
+按「这个期间已被明细接管」一刀切归零，会把那些 CNY 行抹掉
+（2026-10 一个月就是 ¥30,298.47），且不报错、不可恢复。
+
+**只改备注不该打 `manually_edited`** → 那个标记的含义是「这一笔与银行数据不一致，
+重跑导入时跳过」。备注跟银行数据不冲突，打了等于写条注释就把这一笔永久冻结在
+当前值上。前端也不能把只读的 `description` 原样回传 —— 服务端只看字段非空，
+分不清「没改」和「改成了一样的值」。
+
+**`@Transactional(readOnly = true)` 编译不过** → 本项目导入的是
+`jakarta.transaction.Transactional`，它没有 `readOnly`。要么用
+`org.springframework.transaction.annotation.Transactional`，要么别写这个属性。
+
 ## External Documentation
 
 For detailed information not covered by these guardrails:

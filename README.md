@@ -19,7 +19,8 @@ A full-stack financial management system built with Spring Boot + Vue.js, suppor
 - **Liability Management** - 7 liability types with complete tracking and time-series records
 - **Income Management** - 10 major income categories, monthly batch entry, annual budget planning ⭐
 - **Expense Management** - 10 major expense categories, batch entry, budget planning, 3-level drill-down
-- **Expense Import** - Directory-driven CSV import from six institutions, rule-based categorisation with cross-account dedup, three fail-closed write gates ⭐ New
+- **Expense Detail** - Per-transaction records imported from bank CSVs, hand-editable with notes; monthly aggregates are derived from them rather than entered, with a per-category total bar you can drill into ⭐ New
+- **Expense Import** - Directory-driven CSV import from six institutions, rule-based categorisation with cross-account dedup, three fail-closed write gates; pushes per-transaction detail and leaves hand-edited rows alone on re-run
 - **Investment Management** - Transaction records, cost/market value/P&L calculation, annual analysis
 - **Exchange Rate Management** - Multi-currency rate tracking, API integration, historical trends ⭐ New
 
@@ -29,6 +30,7 @@ A full-stack financial management system built with Spring Boot + Vue.js, suppor
 - **Trend Analysis** - Net worth trends, individual asset P&L tracking
 - **Financial Metrics** - Total assets, net worth, debt-to-asset ratio, liquidity ratio
 - **Google Sheets Export** - Annual financial reports, async export with real-time progress
+- **Monthly Expense Trend** - Total / daily / large-irregular / any category as separate monthly series, by year or custom range ⭐ New
 - **Runway Trends** - Aggregate saved runway reports into a trend view: KPIs, switchable metric chart (runway months / net burn / cash), and latest-report category breakdown ⭐ New
 
 ### 🗄️ Database Backup & Restore
