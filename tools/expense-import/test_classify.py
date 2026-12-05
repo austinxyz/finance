@@ -297,6 +297,108 @@ class TestAugustMerchants(unittest.TestCase):
         self.assertNotEqual(result.minor_category_id, 68)
 
 
+class TestNovemberMerchants(unittest.TestCase):
+    """2026-11 跑出来的未匹配笔。"""
+
+    def setUp(self) -> None:
+        from importer.report import Categories
+
+        here = Path(__file__).parent
+        cats = Categories.load(here / "categories.toml")
+        self.rules = load_rules(here / "rules.toml", valid_categories=cats.ids)
+
+    def one(self, desc: str, amount: str, source: str = "chase_card",
+            raw_type: str = "Sale"):
+        row = Txn(
+            source=source,
+            account=source,
+            txn_date=date(2026, 11, 20),
+            description=desc,
+            amount=Decimal(amount),
+            raw_type=raw_type,
+        )
+        [result] = classify([row], self.rules)
+        return result
+
+    # ---- 餐馆 ----
+
+    def test_november_restaurants_are_dining(self) -> None:
+        for desc, amount in [
+            ("POPEYES 8971", "-16.49"),
+            ("NUTRITION RESTAURANT", "-75.18"),
+            ("UEP*SWEETHOME KITCHEN", "-90.63"),
+            ("WAGYU GRILL AYCE SUSHI BB", "-114.09"),
+        ]:
+            with self.subTest(desc):
+                self.assertEqual(self.one(desc, amount).minor_category_id, 67)
+
+    # ---- 房产税 ----
+
+    def test_county_property_tax(self) -> None:
+        # DTAC = Department of Tax and Collections。一年两期的大额，
+        # 落进「水电煤物业」会把那条日常曲线顶出天际
+        r = self.one("Santa Clara DTAC DES:SantaClara ID:3930007483 INDN:YANZHAO XU",
+                     "-12080.16", source="boa_checking")
+        self.assertEqual(r.action, "EXPENSE")
+        self.assertEqual(r.minor_category_id, 85)
+
+    # ---- 券商转入 ----
+
+    def test_brokerage_credit_is_a_transfer(self) -> None:
+        # 从券商转回支票不是收入。算收入会让当月凭空多出一万块进项
+        r = self.one("ROBINHOOD DES:CREDITS ID:130830557 INDN:YANZHAO XU",
+                     "10000.00", source="boa_checking")
+        self.assertEqual(r.action, "TRANSFER")
+
+    # ---- 校友会报销 ----
+
+    def test_alumni_reimbursement_is_a_transfer(self) -> None:
+        # 代付出去的那笔不在本月账单里，所以这 300 既不是收入
+        # 也不能冲抵某个开支类目 —— 它只是把垫付的钱还回来
+        r = self.one(
+            'Zelle payment from ZHEDA ALUMNI NETWORK INC for ""Reimbursement '
+            'for pickle ball team"s registrati""; Conf# l05p140qo',
+            "300.00", source="boa_checking")
+        self.assertEqual(r.action, "TRANSFER")
+
+    # ---- 服装化妆品 ----
+
+    def test_cosmetics_and_athletic_wear(self) -> None:
+        self.assertEqual(self.one("US_CLARINS.COM", "-133.65").minor_category_id, 66)
+        self.assertEqual(
+            self.one("ASICS Corporation 949-4538888 CA", "-159.39",
+                     source="robinhood_card").minor_category_id, 66)
+
+    # ---- 其余零散 ----
+
+    def test_pickleball_court_fee_is_recreation(self) -> None:
+        self.assertEqual(self.one("SP ENGAGEPICKLEBALL", "-114.40").minor_category_id, 72)
+
+    def test_ap_score_report_is_tuition(self) -> None:
+        self.assertEqual(self.one("AP SCORE REPORT", "-15.00").minor_category_id, 82)
+
+    def test_tiny_ebay_refund_is_ignored(self) -> None:
+        r = self.one("EBAY INC. DES:INS REFUND ID:401280093 INDN:XU, YANZHAO",
+                     "1.38", source="boa_checking")
+        self.assertEqual(r.action, "IGNORE")
+
+    # ---- PayPal 充值去重 ----
+
+    def test_rokid_paypal_charge_is_the_expense(self) -> None:
+        r = self.one("杭州灵伴科技有限公司 Express Checkout Payment", "-359.00",
+                     source="paypal")
+        self.assertEqual(r.action, "EXPENSE")
+        self.assertEqual(r.minor_category_id, 94)
+
+    def test_rokid_checking_debit_is_only_funding(self) -> None:
+        # 支票账户这条是 PayPal 的扣款，不是第二次购买。
+        # 两边都当开支，当月就凭空多出 $359，且两条都真实存在、都对得上商户
+        r = self.one("HANG ZHOU LING B PURCHASE 1054666739326 WEB ID: 770510487C",
+                     "-359.00", source="chase_checking")
+        self.assertEqual(r.action, "FUNDING")
+        self.assertIsNone(r.minor_category_id)
+
+
 if __name__ == "__main__":
     unittest.main()
 

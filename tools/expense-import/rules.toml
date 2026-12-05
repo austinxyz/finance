@@ -61,6 +61,35 @@ funding_target = "venmo"
 note = "Venmo 充值/提现，真实开支在 Venmo 账单里"
 
 [[rule]]
+name = "rokid-paypal-funding"
+desc = '(?i)hang ?zhou ling b purchase'
+source_is = "chase_checking"
+action = "FUNDING"
+funding_target = "paypal"
+note = "PayPal 用支票账户扣款，真实开支是 PayPal 账单里那笔同额的杭州灵伴。两边都计就凭空多出一笔"
+
+[[rule]]
+name = "brokerage-credit-inbound"
+desc = '(?i)robinhood des:credits'
+direction = "in"
+action = "TRANSFER"
+note = "券商转回支票。算收入会让当月凭空多出这笔进项"
+
+[[rule]]
+name = "zheda-alumni-reimbursement"
+desc = '(?i)zelle payment from zheda alumni'
+direction = "in"
+action = "TRANSFER"
+note = "校友会把垫付的钱还回来。代付那笔不在本月账单里，所以既不是收入也不能冲抵某个类目"
+
+[[rule]]
+name = "ebay-insurance-refund"
+desc = '(?i)ebay inc\..*des:ins refund'
+direction = "in"
+action = "IGNORE"
+note = "运费险退款，$1 上下。进任何类目都只是噪声"
+
+[[rule]]
 name = "paypal-bank-deposit"
 desc = '(?i)bank deposit to pp account'
 action = "TRANSFER"
@@ -167,6 +196,13 @@ category = 84
 note = "房贷自动扣款"
 
 [[rule]]
+name = "county-property-tax"
+desc = '(?i)santa ?clara dtac|dtac des:santaclara'
+action = "EXPENSE"
+category = 85
+note = "县房产税，一年两期。落进水电煤物业会把那条日常曲线顶出天际"
+
+[[rule]]
 name = "utility-pge"
 desc = '(?i)(^PGANDE|PG&E|PACIFIC GAS)'
 action = "EXPENSE"
@@ -231,7 +267,7 @@ note = "学费/学校缴费"
 
 [[rule]]
 name = "local-restaurants"
-desc = '(?i)(feng hotpot|noodle talk|cheung hing|chuan hai|mala mala|taiwan porridge|paris baguette)'
+desc = '(?i)(feng hotpot|noodle talk|cheung hing|chuan hai|mala mala|taiwan porridge|paris baguette|popeyes|nutrition restaurant|sweethome kitchen|wagyu grill)'
 action = "EXPENSE"
 category = 67
 note = "本地餐馆"
@@ -367,6 +403,35 @@ note = "机票；若是国内旅游应改 88 旅游"
 # ============================================================
 # 五、娱乐订阅  → 72 娱乐/娱乐健身
 # ============================================================
+
+[[rule]]
+name = "apparel-cosmetics"
+desc = '(?i)(clarins|asics|lululemon|uniqlo|nordstrom|sephora|ulta beauty)'
+action = "EXPENSE"
+category = 66
+note = "服装与化妆品"
+
+[[rule]]
+name = "pickleball-court"
+desc = '(?i)engagepickleball|pickleball'
+direction = "out"
+action = "EXPENSE"
+category = 72
+note = "场地费。只认出账 —— 收到的报销不是开支"
+
+[[rule]]
+name = "ap-exam-fees"
+desc = '(?i)(ap score report|collegeboard|college board)'
+action = "EXPENSE"
+category = 82
+note = "AP 考试相关费用"
+
+[[rule]]
+name = "rokid-devices"
+desc = '(?i)(杭州灵伴|rokid)'
+action = "EXPENSE"
+category = 94
+note = "AR 眼镜。支票账户那条同额扣款由 rokid-paypal-funding 挡住，不重复计"
 
 [[rule]]
 name = "event-tickets"
