@@ -130,6 +130,21 @@
         </button>
       </div>
 
+      <!-- 有聚合金额但没有明细支撑的部分。不说的话，用户盯着一页美元记录，
+           完全看不出同月还有一笔人民币存在，而徽章还在说「可钻取」。 -->
+      <p
+        v-if="undrillableTotals.length"
+        data-testid="undrillable-note"
+        class="mt-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs md:text-sm text-amber-800"
+      >
+        本期还有
+        <span v-for="(u, i) in undrillableTotals" :key="u.currency" class="font-semibold">
+          {{ formatCurrency(u.amount, u.currency) }}<span v-if="i < undrillableTotals.length - 1">、</span>
+        </span>
+        不在下面这张表里 —— 这部分是手工维护的月度聚合，没有逐笔明细，无法钻取。
+        分析页看到的总额包含它们。
+      </p>
+
       <!-- 大类合计条。点一下按该大类筛明细，再点取消。
            合计本身不受选中影响 —— 否则选完就切不到别的大类了。 -->
       <div
@@ -641,10 +656,17 @@ const rebuild = reactive({
 
 // 三态的文案差别是有意的：「从未导入」与「被删空」的笔数都是 0，
 // 含义却相反 —— 前者的聚合是用户手输的值，后者应当为零。
+const hasUndrillable = computed(() => undrillableTotals.value.length > 0)
+
 const periodStatusLabel = computed(() => {
   if (periodStatus.value === 'HAS_DETAIL') {
-    return details.value.length === 0 && totalElements.value === 0
-      ? '有明细 · 当前 0 笔'
+    if (details.value.length === 0 && totalElements.value === 0) {
+      return '有明细 · 当前 0 笔'
+    }
+    // 「可钻取」对有 CSV 的那部分成立，对手工聚合那部分不成立。
+    // 一概说可钻取，用户就看不出这一页少了一块。
+    return hasUndrillable.value
+      ? '部分有明细 · 另有金额不可钻取'
       : '有明细 · 聚合派生 · 可钻取'
   }
   if (periodStatus.value === 'IMPORTED_EMPTY') return '有明细 · 当前 0 笔'
@@ -687,6 +709,9 @@ const totals = ref([])
 // 大类合计条。服务端算这一条时刻意忽略 majorCategoryId —— 选中「住」之后
 // 条上仍要有「食」，否则想换个大类得先清筛选。
 const majorTotals = ref([])
+// 该期间有聚合金额、却没有任何明细支撑的部分。人民币开支从来没有 CSV，
+// 一直是手工录的月度聚合，所以它在这一页上根本不存在。
+const undrillableTotals = ref([])
 
 const majorName = (id) => {
   const major = categories.value.find((m) => m.id === id)
@@ -775,6 +800,7 @@ const load = async () => {
 
     if (statusRes && statusRes.success) {
       periodStatus.value = statusRes.data.status
+      undrillableTotals.value = statusRes.data.undrillableTotals || []
     }
     if (searchRes && searchRes.success) {
       details.value = searchRes.data.content || []
@@ -793,6 +819,7 @@ const load = async () => {
     details.value = []
     totals.value = []
     majorTotals.value = []
+    undrillableTotals.value = []
     loadError.value = '加载失败，下面显示的不是这个期间的真实情况'
   } finally {
     loading.value = false

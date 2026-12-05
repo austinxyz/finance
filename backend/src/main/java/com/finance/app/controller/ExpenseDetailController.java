@@ -192,6 +192,9 @@ public class ExpenseDetailController {
             data.put("period", period);
             data.put("status", status.name());
             data.put("drillable", status == PeriodDetailStatus.HAS_DETAIL);
+            // 有聚合金额但没有明细支撑的部分。不报的话，明细页会静默少掉
+            // 这些钱，而徽章还在说「可钻取」
+            data.put("undrillableTotals", detailService.undrillableTotals(targetFamily, period));
             return ResponseEntity.ok(ok(data));
     }
 

@@ -225,6 +225,31 @@ public class ExpenseDetailService {
     }
 
     /**
+     * 该期间有聚合金额、却没有任何明细支撑的部分，按币种汇总。
+     *
+     * <p>存在的理由：人民币开支从来没有 CSV，一直是手工录的月度聚合。
+     * 明细页只读明细表，于是那些钱在那一页上完全不存在 —— 而期间徽章
+     * 还在说「可钻取」。不报出来，用户看到的是一份静默缺了一块的清单。
+     *
+     * <p>只报 {@code derived = false} 的行：派生行正是明细算出来的，
+     * 把它们也列进去，提示就成了纯噪声。
+     */
+    @Transactional
+    public List<CurrencyTotal> undrillableTotals(Long familyId, String period) {
+        Map<String, BigDecimal> byCurrency = new LinkedHashMap<>();
+        for (ExpenseRecord r : recordRepository.findByFamilyIdAndExpensePeriod(familyId, period)) {
+            if (Boolean.TRUE.equals(r.getDerived())) {
+                continue;
+            }
+            BigDecimal amount = r.getAmount() == null ? BigDecimal.ZERO : r.getAmount();
+            byCurrency.merge(r.getCurrency(), amount, BigDecimal::add);
+        }
+        return byCurrency.entrySet().stream()
+                .map(e -> new CurrencyTotal(e.getKey(), e.getValue()))
+                .collect(Collectors.toList());
+    }
+
+    /**
      * 大类合计条。不接受 majorCategoryId —— 见
      * {@link ExpenseDetailRecordRepository#sumByMajorCategory}。
      */

@@ -1059,4 +1059,52 @@ class ExpenseDetailServiceTest {
 
         assertEquals(1, totals.size());
     }
+
+    // ============ 无明细支撑的聚合行 ============
+
+    @Test
+    @DisplayName("列出该期间没有明细支撑的聚合行，按币种汇总")
+    void listsAggregateRowsThatHaveNoDetailBehindThem() {
+        // 人民币开支从来没有 CSV，一直是手工录的月度聚合。明细页只读明细表，
+        // 于是整整 ¥50,298.47 在那一页上不存在 —— 而徽章还写着「可钻取」。
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(
+                aggregate(67L, "USD", "1889.40", true),
+                aggregate(84L, "CNY", "5798.47", false),
+                aggregate(90L, "CNY", "4500.00", false),
+                aggregate(91L, "CNY", "40000.00", false)));
+
+        List<CurrencyTotal> totals = service.undrillableTotals(FAMILY, PERIOD);
+
+        assertEquals(1, totals.size(), "只报没有明细支撑的那些");
+        assertEquals("CNY", totals.get(0).currency());
+        assertEquals(0, new BigDecimal("50298.47").compareTo(totals.get(0).amount()));
+    }
+
+    @Test
+    @DisplayName("派生行不算无支撑 —— 它们正是明细算出来的")
+    void derivedRowsAreNotReportedAsUndrillable() {
+        // 把派生行也列进去，提示会说「这些钱看不到明细」，
+        // 而它们恰恰是明细本身算出来的 —— 提示就成了纯噪声
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(
+                aggregate(67L, "USD", "1889.40", true),
+                aggregate(84L, "USD", "3408.81", true)));
+
+        assertTrue(service.undrillableTotals(FAMILY, PERIOD).isEmpty());
+    }
+
+    @Test
+    @DisplayName("不同币种分开列，不相加")
+    void undrillableTotalsKeepCurrenciesApart() {
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(
+                aggregate(84L, "CNY", "5798.47", false),
+                aggregate(80L, "USD", "100.00", false)));
+
+        List<CurrencyTotal> totals = service.undrillableTotals(FAMILY, PERIOD);
+
+        assertEquals(List.of("CNY", "USD"),
+            totals.stream().map(CurrencyTotal::currency).sorted().toList());
+    }
 }

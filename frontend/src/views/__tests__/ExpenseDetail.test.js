@@ -29,14 +29,18 @@ import ExpenseDetail from '../analysis/ExpenseDetail.vue'
 import { expenseDetailAPI, expenseCategoryAPI } from '../../api/expense'
 import { familyAPI } from '../../api/family'
 
+// 组件的默认期间是「今天所在的月」。写死某个月的话，测试会在跨月那天
+// 集体变红，而代码一行没改 —— 随日历变红的测试等于没有测试。
+const PERIOD = new Date().toISOString().slice(0, 7)
+
 // Axios 拦截器已拆一层：组件拿到的就是 { success, data }
 const ok = (data) => ({ success: true, data })
 
 function rows(...overrides) {
   return overrides.map((o, i) => ({
     id: o.id ?? i + 1,
-    txnDate: '2026-11-03',
-    expensePeriod: '2026-11',
+    txnDate: `${PERIOD}-03`,
+    expensePeriod: PERIOD,
     minorCategoryId: 67,
     amount: '84.12',
     currency: 'USD',
@@ -59,11 +63,11 @@ const CATEGORIES = [
   { id: 20, name: '住', minorCategories: [{ id: 84, name: '租房还贷' }, { id: 82, name: '学费' }] }
 ]
 
-async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [], totals = null, majorTotals = [], pages = 1 } = {}) {
+async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [], totals = null, majorTotals = [], pages = 1, undrillableTotals = [] } = {}) {
   familyAPI.getDefault.mockResolvedValue(ok({ id: 1, name: 'Austin家' }))
   expenseCategoryAPI.getAll.mockResolvedValue(ok(cats))
   expenseDetailAPI.getPeriodStatus.mockResolvedValue(
-    ok({ period: '2026-11', status, drillable: status === 'HAS_DETAIL' })
+    ok({ period: PERIOD, status, drillable: status === 'HAS_DETAIL', undrillableTotals })
   )
   expenseDetailAPI.search.mockResolvedValue(
     ok({
@@ -166,7 +170,7 @@ describe('ExpenseDetail', () => {
     it('未完成确认前不得发起重建', async () => {
       const wrapper = await mountPage()
       expenseDetailAPI.getRebuildPreview.mockResolvedValue(
-        ok({ period: '2026-11', manualEditCount: 1, losses: [{ id: 2, description: 'CHECK 146' }] })
+        ok({ period: PERIOD, manualEditCount: 1, losses: [{ id: 2, description: 'CHECK 146' }] })
       )
 
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
@@ -179,7 +183,7 @@ describe('ExpenseDetail', () => {
       // 不可撤销，而手工改动正是用户花心思做出的判断
       const wrapper = await mountPage()
       expenseDetailAPI.getRebuildPreview.mockResolvedValue(
-        ok({ period: '2026-11', manualEditCount: 1, losses: [{ id: 2, description: 'CHECK 146' }] })
+        ok({ period: PERIOD, manualEditCount: 1, losses: [{ id: 2, description: 'CHECK 146' }] })
       )
 
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
@@ -193,7 +197,7 @@ describe('ExpenseDetail', () => {
     it('期间回显不一致时说明原因，而不是把按钮灰掉不解释', async () => {
       const wrapper = await mountPage()
       expenseDetailAPI.getRebuildPreview.mockResolvedValue(
-        ok({ period: '2026-11', manualEditCount: 0, losses: [] })
+        ok({ period: PERIOD, manualEditCount: 0, losses: [] })
       )
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
       await flushPromises()
@@ -202,7 +206,7 @@ describe('ExpenseDetail', () => {
       await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
       await flushPromises()
 
-      expect(wrapper.find('[data-testid="rebuild-error"]').text()).toContain('2026-11')
+      expect(wrapper.find('[data-testid="rebuild-error"]').text()).toContain(PERIOD)
       expect(expenseDetailAPI.rebuild).not.toHaveBeenCalled()
     })
 
@@ -211,7 +215,7 @@ describe('ExpenseDetail', () => {
       // 真正的闸门必须在处理函数里。
       const wrapper = await mountPage()
       expenseDetailAPI.getRebuildPreview.mockResolvedValue(
-        ok({ period: '2026-11', manualEditCount: 0, losses: [] })
+        ok({ period: PERIOD, manualEditCount: 0, losses: [] })
       )
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
       await flushPromises()
@@ -227,18 +231,18 @@ describe('ExpenseDetail', () => {
       // 那个数只能从预览拿到，服务端据此确认调用方看过清单
       const wrapper = await mountPage()
       expenseDetailAPI.getRebuildPreview.mockResolvedValue(
-        ok({ period: '2026-11', manualEditCount: 3, losses: [] })
+        ok({ period: PERIOD, manualEditCount: 3, losses: [] })
       )
       expenseDetailAPI.rebuild.mockResolvedValue(ok({ deleted: 10 }))
 
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
       await flushPromises()
-      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-11')
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue(PERIOD)
       await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
       await flushPromises()
 
       expect(expenseDetailAPI.rebuild).toHaveBeenCalledWith(
-        expect.objectContaining({ acknowledgedManualEditCount: 3, confirmedPeriod: '2026-11' })
+        expect.objectContaining({ acknowledgedManualEditCount: 3, confirmedPeriod: PERIOD })
       )
     })
   })
@@ -299,7 +303,7 @@ describe('ExpenseDetail', () => {
       familyAPI.getDefault.mockResolvedValue(ok({ id: 1 }))
       expenseCategoryAPI.getAll.mockResolvedValue(ok([]))
       expenseDetailAPI.getPeriodStatus.mockResolvedValue(
-        ok({ period: '2026-11', status: 'HAS_DETAIL', drillable: true })
+        ok({ period: PERIOD, status: 'HAS_DETAIL', drillable: true })
       )
       expenseDetailAPI.search.mockRejectedValue(new Error('network'))
 
@@ -329,7 +333,7 @@ describe('ExpenseDetail', () => {
 
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
       await flushPromises()
-      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-11')
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue(PERIOD)
       await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
       await flushPromises()
 
@@ -341,7 +345,7 @@ describe('ExpenseDetail', () => {
       // 笔数碰巧相同时，服务端那道闸门也拦不住
       const wrapper = await mountPage()
       expenseDetailAPI.getRebuildPreview.mockResolvedValue(
-        ok({ period: '2026-11', manualEditCount: 3, losses: [] })
+        ok({ period: PERIOD, manualEditCount: 3, losses: [] })
       )
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
       await flushPromises()
@@ -355,13 +359,13 @@ describe('ExpenseDetail', () => {
     it('重建被服务端拒绝时明说未执行', async () => {
       const wrapper = await mountPage()
       expenseDetailAPI.getRebuildPreview.mockResolvedValue(
-        ok({ period: '2026-11', manualEditCount: 0, losses: [] })
+        ok({ period: PERIOD, manualEditCount: 0, losses: [] })
       )
       expenseDetailAPI.rebuild.mockRejectedValue(new Error('rejected'))
 
       await wrapper.find('[data-testid="rebuild-open"]').trigger('click')
       await flushPromises()
-      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue('2026-11')
+      await wrapper.find('[data-testid="rebuild-confirm-input"]').setValue(PERIOD)
       await wrapper.find('[data-testid="rebuild-confirm"]').trigger('click')
       await flushPromises()
 
@@ -423,7 +427,7 @@ describe('ExpenseDetail', () => {
       familyAPI.getDefault.mockResolvedValue(ok({ id: 1 }))
       expenseCategoryAPI.getAll.mockRejectedValue(new Error('boom'))
       expenseDetailAPI.getPeriodStatus.mockResolvedValue(
-        ok({ period: '2026-11', status: 'HAS_DETAIL', drillable: true })
+        ok({ period: PERIOD, status: 'HAS_DETAIL', drillable: true })
       )
       expenseDetailAPI.search.mockResolvedValue(
         ok({ content: rows({}), totalElements: 1, totalPages: 1, page: 0, size: 50 })
@@ -721,6 +725,57 @@ describe('ExpenseDetail', () => {
 
       expect(wrapper.find('[data-testid="edit-dialog"]').exists()).toBe(true)
       expect(wrapper.find('[data-testid="edit-note"]').element.value).toBe('写到一半')
+    })
+  })
+
+  describe('没有明细支撑的那部分钱', () => {
+    const CNY_ONLY = [{ currency: 'CNY', amount: '50298.47' }]
+
+    it('明说这个期间还有钱不在这张表里', async () => {
+      // 人民币从来没有 CSV，是手工录的月度聚合。不说的话，用户盯着一页
+      // 美元记录，完全看不出同月还有 ¥50,298.47 存在
+      const wrapper = await mountPage({ undrillableTotals: CNY_ONLY })
+      const note = wrapper.find('[data-testid="undrillable-note"]')
+
+      expect(note.exists()).toBe(true)
+      expect(note.text()).toContain('50,298.47')
+    })
+
+    it('没有这种钱时不摆一条提示', async () => {
+      // 每个月都挂一条「本期无遗漏」是纯噪声，看久了就会连真的那条一起忽略
+      const wrapper = await mountPage({ undrillableTotals: [] })
+      expect(wrapper.find('[data-testid="undrillable-note"]').exists()).toBe(false)
+    })
+
+    it('多币种各列各的，不相加', async () => {
+      const wrapper = await mountPage({
+        undrillableTotals: [
+          { currency: 'CNY', amount: '50298.47' },
+          { currency: 'USD', amount: '100.00' }
+        ]
+      })
+      const text = wrapper.find('[data-testid="undrillable-note"]').text()
+
+      expect(text).toContain('50,298.47')
+      expect(text).toContain('100.00')
+      expect(text).not.toContain('50,398')
+    })
+
+    it('徽章不得在有遗漏时说「可钻取」', async () => {
+      // 这就是这条提示存在的理由：徽章原本对美元成立、对人民币不成立，
+      // 而用户只看得到徽章
+      const wrapper = await mountPage({ undrillableTotals: CNY_ONLY })
+      const badge = wrapper.find('[data-testid="period-status"]').text()
+
+      // 「不可钻取」里含有「可钻取」，所以 not.toContain 在这里恒假 ——
+      // 断的必须是那句无条件的说法本身没出现
+      expect(badge).not.toContain('聚合派生 · 可钻取')
+      expect(badge).toContain('不可钻取')
+    })
+
+    it('没有遗漏时徽章照常说「可钻取」', async () => {
+      const wrapper = await mountPage({ undrillableTotals: [] })
+      expect(wrapper.find('[data-testid="period-status"]').text()).toContain('可钻取')
     })
   })
 })

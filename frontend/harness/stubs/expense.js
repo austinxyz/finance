@@ -76,7 +76,11 @@ export const expenseDetailAPI = {
   getPeriodStatus: (period) => ok({
     period,
     status: period === '2024-06' ? 'NEVER_IMPORTED' : 'HAS_DETAIL',
-    drillable: period !== '2024-06'
+    drillable: period !== '2024-06',
+    // 人民币没有 CSV，只有手工录的月度聚合 —— 明细页里看不到这笔钱
+    undrillableTotals: period === '2024-06'
+      ? []
+      : [{ currency: 'CNY', amount: '50298.47' }]
   }),
   create: () => ok({ id: 9 }),
   update: () => ok({ id: 1 }),
