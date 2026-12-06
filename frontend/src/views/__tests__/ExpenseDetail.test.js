@@ -63,11 +63,11 @@ const CATEGORIES = [
   { id: 20, name: '住', minorCategories: [{ id: 84, name: '租房还贷' }, { id: 82, name: '学费' }] }
 ]
 
-async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [], totals = null, majorTotals = [], pages = 1, undrillableTotals = [] } = {}) {
+async function mountPage({ status = 'HAS_DETAIL', content = rows({}), cats = [], totals = null, majorTotals = [], pages = 1, undrillableTotals = [], undrillableByMajor = [] } = {}) {
   familyAPI.getDefault.mockResolvedValue(ok({ id: 1, name: 'Austin家' }))
   expenseCategoryAPI.getAll.mockResolvedValue(ok(cats))
   expenseDetailAPI.getPeriodStatus.mockResolvedValue(
-    ok({ period: PERIOD, status, drillable: status === 'HAS_DETAIL', undrillableTotals })
+    ok({ period: PERIOD, status, drillable: status === 'HAS_DETAIL', undrillableTotals, undrillableByMajor })
   )
   expenseDetailAPI.search.mockResolvedValue(
     ok({
@@ -776,6 +776,67 @@ describe('ExpenseDetail', () => {
     it('没有遗漏时徽章照常说「可钻取」', async () => {
       const wrapper = await mountPage({ undrillableTotals: [] })
       expect(wrapper.find('[data-testid="period-status"]').text()).toContain('可钻取')
+    })
+  })
+
+  describe('无明细的钱也要落在大类条上', () => {
+    const CATS2 = [
+      ...CATEGORIES,
+      { id: 7, name: '人情', minorCategories: [{ id: 91, name: '亲戚往来' }] }
+    ]
+    const UNDRILLABLE = [
+      { majorCategoryId: 20, currency: 'CNY', amount: '5798.47' },
+      { majorCategoryId: 7, currency: 'CNY', amount: '40000.00' }
+    ]
+    const DRILLABLE = [{ majorCategoryId: 20, currency: 'USD', amount: '3408.81' }]
+
+    const mountBar = () =>
+      mountPage({
+        cats: CATS2,
+        majorTotals: DRILLABLE,
+        undrillableByMajor: UNDRILLABLE,
+        undrillableTotals: [{ currency: 'CNY', amount: '45798.47' }]
+      })
+
+    it('只有人民币的大类也要出现在条上', async () => {
+      // 2026-11 的人情 ¥40,000 没有任何明细，是当月最大一项。
+      // 条上没有它，用户看到的是一份静默少了最大一块的分布
+      const wrapper = await mountBar()
+      const bar = wrapper.find('[data-testid="major-totals"]')
+
+      expect(bar.text()).toContain('人情')
+      expect(bar.text()).toContain('40,000.00')
+    })
+
+    it('同一大类的明细金额与无明细金额并列，不相加', async () => {
+      const wrapper = await mountBar()
+      const housing = wrapper.find('[data-testid="major-total-20"]')
+
+      expect(housing.text()).toContain('3,408.81')
+      expect(housing.text()).toContain('5,798.47')
+      expect(housing.text()).not.toContain('9,207')
+    })
+
+    it('无明细的那部分金额要标出来', async () => {
+      // 不标的话，点进去得到一张空表，看着就是「这个大类没花钱」
+      const wrapper = await mountBar()
+      expect(wrapper.find('[data-testid="major-total-7"]').text()).toContain('无明细')
+    })
+
+    it('选中带无明细金额的大类时，提示收窄到这个大类', async () => {
+      const wrapper = await mountBar()
+      await wrapper.find('[data-testid="major-total-7"]').trigger('click')
+      await flushPromises()
+
+      const note = wrapper.find('[data-testid="undrillable-note"]').text()
+      expect(note).toContain('40,000.00')
+      // 期间总额里还含着住的 ¥5,798.47，选中人情后不该再提它
+      expect(note).not.toContain('45,798.47')
+    })
+
+    it('未选中任何大类时，提示说的是整个期间', async () => {
+      const wrapper = await mountBar()
+      expect(wrapper.find('[data-testid="undrillable-note"]').text()).toContain('45,798.47')
     })
   })
 })

@@ -26,7 +26,9 @@ export const expenseCategoryAPI = {
   getAll: () => ok([
     { id: 10, name: '食', minorCategories: [{ id: 67, name: '饮食' }] },
     { id: 20, name: '住', minorCategories: [{ id: 81, name: '生活用品' }, { id: 84, name: '租房还贷' }] },
-    { id: 30, name: '子女', minorCategories: [{ id: 82, name: '学费' }] }
+    { id: 30, name: '子女', minorCategories: [{ id: 82, name: '学费' }] },
+    { id: 40, name: '保险', minorCategories: [{ id: 90, name: '养老保险' }] },
+    { id: 50, name: '人情', minorCategories: [{ id: 91, name: '亲戚往来' }] }
   ])
 }
 
@@ -68,7 +70,6 @@ export const expenseDetailAPI = {
     majorTotals: [
       { majorCategoryId: 10, currency: 'USD', amount: '1363.23' },
       { majorCategoryId: 20, currency: 'USD', amount: '3762.25' },
-      { majorCategoryId: 20, currency: 'CNY', amount: '30298.47' },
       { majorCategoryId: 30, currency: 'USD', amount: '280.80' }
     ]
   }),
@@ -80,7 +81,15 @@ export const expenseDetailAPI = {
     // 人民币没有 CSV，只有手工录的月度聚合 —— 明细页里看不到这笔钱
     undrillableTotals: period === '2024-06'
       ? []
-      : [{ currency: 'CNY', amount: '50298.47' }]
+      : [{ currency: 'CNY', amount: '50298.47' }],
+    // 人情只有人民币，没有任何明细 —— 大类条上必须出现，并标出来
+    undrillableByMajor: period === '2024-06'
+      ? []
+      : [
+          { majorCategoryId: 20, currency: 'CNY', amount: '5798.47' },
+          { majorCategoryId: 40, currency: 'CNY', amount: '4500.00' },
+          { majorCategoryId: 50, currency: 'CNY', amount: '40000.00' }
+        ]
   }),
   create: () => ok({ id: 9 }),
   update: () => ok({ id: 1 }),

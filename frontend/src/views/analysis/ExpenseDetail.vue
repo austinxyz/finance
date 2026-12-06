@@ -133,13 +133,13 @@
       <!-- 有聚合金额但没有明细支撑的部分。不说的话，用户盯着一页美元记录，
            完全看不出同月还有一笔人民币存在，而徽章还在说「可钻取」。 -->
       <p
-        v-if="undrillableTotals.length"
+        v-if="noteTotals.length"
         data-testid="undrillable-note"
         class="mt-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-xs md:text-sm text-amber-800"
       >
         本期还有
-        <span v-for="(u, i) in undrillableTotals" :key="u.currency" class="font-semibold">
-          {{ formatCurrency(u.amount, u.currency) }}<span v-if="i < undrillableTotals.length - 1">、</span>
+        <span v-for="(u, i) in noteTotals" :key="u.currency" class="font-semibold">
+          {{ formatCurrency(u.amount, u.currency) }}<span v-if="i < noteTotals.length - 1">、</span>
         </span>
         不在下面这张表里 —— 这部分是手工维护的月度聚合，没有逐笔明细，无法钻取。
         分析页看到的总额包含它们。
@@ -165,8 +165,13 @@
           @click="selectMajor(g.id)"
         >
           <span class="font-medium">{{ g.name }}</span>
-          <span v-for="a in g.amounts" :key="a.currency" class="block font-semibold">
+          <span
+            v-for="a in g.amounts"
+            :key="`${a.currency}-${a.drillable}`"
+            class="block font-semibold"
+          >
             {{ formatCurrency(a.amount, a.currency) }}
+            <span v-if="!a.drillable" class="font-normal text-[10px] text-amber-700">无明细</span>
           </span>
         </button>
       </div>
@@ -712,6 +717,9 @@ const majorTotals = ref([])
 // 该期间有聚合金额、却没有任何明细支撑的部分。人民币开支从来没有 CSV，
 // 一直是手工录的月度聚合，所以它在这一页上根本不存在。
 const undrillableTotals = ref([])
+// 同一笔钱按大类摊开。大类条只读明细表，只有人民币的大类（2026-11 的
+// 人情 ¥40,000）在条上完全不存在，而那是当月最大的一项。
+const undrillableByMajor = ref([])
 
 const majorName = (id) => {
   const major = categories.value.find((m) => m.id === id)
@@ -722,16 +730,32 @@ const majorName = (id) => {
 // 而前端这里没有汇率。
 const majorTotalGroups = computed(() => {
   const byMajor = new Map()
-  for (const row of majorTotals.value) {
+  const push = (row, drillable) => {
     const list = byMajor.get(row.majorCategoryId) || []
-    list.push(row)
+    list.push({ ...row, drillable })
     byMajor.set(row.majorCategoryId, list)
   }
+  for (const row of majorTotals.value) push(row, true)
+  // 无明细的那部分也要出现，并且标出来 —— 不标的话点进去是一张空表，
+  // 看着就是「这个大类没花钱」
+  for (const row of undrillableByMajor.value) push(row, false)
   return [...byMajor.entries()].map(([id, amounts]) => ({
     id,
     name: majorName(id),
     amounts
   }))
+})
+
+// 选中某个大类时，提示收窄到它；没选中则说整个期间。
+const noteTotals = computed(() => {
+  if (!filters.majorCategoryId) return undrillableTotals.value
+  const byCurrency = new Map()
+  for (const row of undrillableByMajor.value) {
+    if (row.majorCategoryId !== filters.majorCategoryId) continue
+    byCurrency.set(row.currency,
+      (byCurrency.get(row.currency) || 0) + Number(row.amount || 0))
+  }
+  return [...byCurrency.entries()].map(([currency, amount]) => ({ currency, amount }))
 })
 
 const selectMajor = async (id) => {
@@ -801,6 +825,7 @@ const load = async () => {
     if (statusRes && statusRes.success) {
       periodStatus.value = statusRes.data.status
       undrillableTotals.value = statusRes.data.undrillableTotals || []
+      undrillableByMajor.value = statusRes.data.undrillableByMajor || []
     }
     if (searchRes && searchRes.success) {
       details.value = searchRes.data.content || []
@@ -820,6 +845,7 @@ const load = async () => {
     totals.value = []
     majorTotals.value = []
     undrillableTotals.value = []
+    undrillableByMajor.value = []
     loadError.value = '加载失败，下面显示的不是这个期间的真实情况'
   } finally {
     loading.value = false

@@ -72,6 +72,14 @@ class ExpenseDetailServiceTest {
         return d;
     }
 
+    private ExpenseCategoryMinor minorOfMajor(Long id, Long majorId) {
+        ExpenseCategoryMinor m = new ExpenseCategoryMinor();
+        m.setId(id);
+        m.setMajorCategoryId(majorId);
+        m.setExpenseType("FIXED_DAILY");
+        return m;
+    }
+
     private ExpenseCategoryMinor minor(Long id, String expenseType) {
         ExpenseCategoryMinor m = new ExpenseCategoryMinor();
         m.setId(id);
@@ -1073,6 +1081,9 @@ class ExpenseDetailServiceTest {
                 aggregate(84L, "CNY", "5798.47", false),
                 aggregate(90L, "CNY", "4500.00", false),
                 aggregate(91L, "CNY", "40000.00", false)));
+        when(minorRepository.findAllById(any())).thenReturn(List.of(
+            minorOfMajor(67L, 3L), minorOfMajor(84L, 4L),
+            minorOfMajor(90L, 6L), minorOfMajor(91L, 7L)));
 
         List<CurrencyTotal> totals = service.undrillableTotals(FAMILY, PERIOD);
 
@@ -1101,10 +1112,82 @@ class ExpenseDetailServiceTest {
             .thenReturn(List.of(
                 aggregate(84L, "CNY", "5798.47", false),
                 aggregate(80L, "USD", "100.00", false)));
+        when(minorRepository.findAllById(any())).thenReturn(List.of(
+            minorOfMajor(84L, 4L), minorOfMajor(80L, 10L)));
 
         List<CurrencyTotal> totals = service.undrillableTotals(FAMILY, PERIOD);
 
         assertEquals(List.of("CNY", "USD"),
             totals.stream().map(CurrencyTotal::currency).sorted().toList());
+    }
+
+    // ============ 无明细支撑的部分落到大类 ============
+
+    @Test
+    @DisplayName("无明细支撑的金额要归到它自己的大类，按大类与币种分组")
+    void undrillableAmountsAreAttributedToTheirMajorCategory() {
+        // 11 月的 ¥40,000 人情全是手工聚合，没有任何美元明细 ——
+        // 大类合计条只读明细表，于是整个「人情」大类在条上不存在，
+        // 而它是当月最大的一项
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(
+                aggregate(67L, "USD", "1889.40", true),
+                aggregate(84L, "CNY", "5798.47", false),
+                aggregate(91L, "CNY", "40000.00", false)));
+        when(minorRepository.findAllById(any())).thenReturn(List.of(
+            minorOfMajor(84L, 4L), minorOfMajor(91L, 7L)));
+
+        List<MajorCategoryTotal> rows = service.undrillableByMajor(FAMILY, PERIOD);
+
+        assertEquals(2, rows.size());
+        assertEquals(4L, rows.get(0).majorCategoryId());
+        assertEquals(0, new BigDecimal("5798.47").compareTo(rows.get(0).amount()));
+        assertEquals(7L, rows.get(1).majorCategoryId());
+        assertEquals(0, new BigDecimal("40000.00").compareTo(rows.get(1).amount()));
+    }
+
+    @Test
+    @DisplayName("派生行不出现在无支撑清单里")
+    void derivedRowsAreNotAttributedAsUndrillable() {
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(aggregate(67L, "USD", "1889.40", true)));
+
+        assertTrue(service.undrillableByMajor(FAMILY, PERIOD).isEmpty());
+        verifyNoInteractions(minorRepository);
+    }
+
+    @Test
+    @DisplayName("同一大类的不同币种各占一行")
+    void undrillableByMajorKeepsCurrenciesApart() {
+        // 合成一行就得折算，而不折算直接相加会得到一个既不是美元
+        // 也不是人民币的数
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(
+                aggregate(84L, "CNY", "5798.47", false),
+                aggregate(81L, "USD", "100.00", false)));
+        when(minorRepository.findAllById(any())).thenReturn(List.of(
+            minorOfMajor(84L, 4L), minorOfMajor(81L, 4L)));
+
+        List<MajorCategoryTotal> rows = service.undrillableByMajor(FAMILY, PERIOD);
+
+        assertEquals(2, rows.size(), "同一大类两个币种，不能合成一行");
+        assertEquals(List.of("CNY", "USD"),
+            rows.stream().map(MajorCategoryTotal::currency).sorted().toList());
+    }
+
+    @Test
+    @DisplayName("同一大类同一币种的多行要合并")
+    void undrillableByMajorMergesRowsOfTheSameMajorAndCurrency() {
+        when(recordRepository.findByFamilyIdAndExpensePeriod(FAMILY, PERIOD))
+            .thenReturn(List.of(
+                aggregate(84L, "CNY", "5798.47", false),
+                aggregate(86L, "CNY", "4201.53", false)));
+        when(minorRepository.findAllById(any())).thenReturn(List.of(
+            minorOfMajor(84L, 4L), minorOfMajor(86L, 4L)));
+
+        List<MajorCategoryTotal> rows = service.undrillableByMajor(FAMILY, PERIOD);
+
+        assertEquals(1, rows.size());
+        assertEquals(0, new BigDecimal("10000.00").compareTo(rows.get(0).amount()));
     }
 }

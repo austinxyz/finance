@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -236,16 +237,62 @@ public class ExpenseDetailService {
      */
     @Transactional
     public List<CurrencyTotal> undrillableTotals(Long familyId, String period) {
+        // 从按大类的那份派生，而不是另算一遍 —— 两处各算各的，
+        // 迟早会在某个边角上对不上，而两个都显示在同一页上。
         Map<String, BigDecimal> byCurrency = new LinkedHashMap<>();
-        for (ExpenseRecord r : recordRepository.findByFamilyIdAndExpensePeriod(familyId, period)) {
-            if (Boolean.TRUE.equals(r.getDerived())) {
-                continue;
-            }
-            BigDecimal amount = r.getAmount() == null ? BigDecimal.ZERO : r.getAmount();
-            byCurrency.merge(r.getCurrency(), amount, BigDecimal::add);
+        for (MajorCategoryTotal row : undrillableByMajor(familyId, period)) {
+            byCurrency.merge(row.currency(), row.amount(), BigDecimal::add);
         }
         return byCurrency.entrySet().stream()
                 .map(e -> new CurrencyTotal(e.getKey(), e.getValue()))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 无明细支撑的金额，归到它自己的大类，按 (大类, 币种) 分组。
+     *
+     * <p>大类合计条只读明细表。人民币开支没有明细，于是整个「人情」大类
+     * 在条上不存在 —— 而 2026-11 它是当月最大的一项（¥40,000）。
+     *
+     * <p>币种不合并：同一大类的两个币种各占一行，合成一行就得折算。
+     */
+    @Transactional
+    public List<MajorCategoryTotal> undrillableByMajor(Long familyId, String period) {
+        List<ExpenseRecord> rows = recordRepository
+                .findByFamilyIdAndExpensePeriod(familyId, period).stream()
+                .filter(r -> !Boolean.TRUE.equals(r.getDerived()))
+                .collect(Collectors.toList());
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+
+        Set<Long> minorIds = rows.stream()
+                .map(ExpenseRecord::getMinorCategoryId)
+                .collect(Collectors.toSet());
+        Map<Long, Long> minorToMajor = minorRepository.findAllById(minorIds).stream()
+                .collect(Collectors.toMap(ExpenseCategoryMinor::getId,
+                        ExpenseCategoryMinor::getMajorCategoryId));
+
+        Map<String, MajorCategoryTotal> merged = new LinkedHashMap<>();
+        for (ExpenseRecord r : rows) {
+            Long majorId = minorToMajor.get(r.getMinorCategoryId());
+            if (majorId == null) {
+                // 归不到大类就不报。条上凭空多出一个「#null」比少一行更难懂
+                log.warn("期间 {} 的聚合行小类 {} 查不到大类，未计入无支撑清单",
+                        period, r.getMinorCategoryId());
+                continue;
+            }
+            BigDecimal amount = r.getAmount() == null ? BigDecimal.ZERO : r.getAmount();
+            String key = majorId + "#" + r.getCurrency();
+            MajorCategoryTotal prev = merged.get(key);
+            merged.put(key, prev == null
+                    ? new MajorCategoryTotal(majorId, r.getCurrency(), amount)
+                    : new MajorCategoryTotal(majorId, r.getCurrency(),
+                            prev.amount().add(amount)));
+        }
+        return merged.values().stream()
+                .sorted(Comparator.comparing(MajorCategoryTotal::majorCategoryId)
+                        .thenComparing(MajorCategoryTotal::currency))
                 .collect(Collectors.toList());
     }
 

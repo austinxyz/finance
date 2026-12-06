@@ -195,6 +195,9 @@ public class ExpenseDetailController {
             // 有聚合金额但没有明细支撑的部分。不报的话，明细页会静默少掉
             // 这些钱，而徽章还在说「可钻取」
             data.put("undrillableTotals", detailService.undrillableTotals(targetFamily, period));
+            // 同样的钱按大类摊开，供大类合计条显示 —— 否则一个只有人民币的
+            // 大类（如 2026-11 的人情 ¥40,000）在条上完全不存在
+            data.put("undrillableByMajor", detailService.undrillableByMajor(targetFamily, period));
             return ResponseEntity.ok(ok(data));
     }
 
