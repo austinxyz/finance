@@ -87,6 +87,63 @@ services:
       retries: 3
       start_period: 10s
 
+  # ---- 公网访问（可选）: docker compose --profile public up -d ----------------------
+  # 不加这个配置档，下面两个都不会启动，上面任何一个变量都不需要。步骤见 docs/public-access.md。
+  #
+  # proxy: nginx 加那道密码，挡在前端前面。不发布宿主机端口 —— 只有 cloudflared 经
+  # edge 网络够得到它。没有可用的密码文件它会拒绝启动。
+  proxy:
+    profiles: ["public"]
+    image: xuaustin/finance-proxy:latest
+    container_name: finance-proxy
+    restart: unless-stopped
+    depends_on:
+      - frontend
+    volumes:
+      # scripts/make-htpasswd.py 生成的文件，放在任何同步或提交目录之外。
+      # 不设时落到 /dev/null，start.sh 会拒绝 —— 代理不可能在没有密码时跑起来。
+      - ${PUBLIC_HTPASSWD_FILE:-/dev/null}:/run/htpasswd/source:ro
+    networks:
+      - finance-network
+      - edge
+    healthcheck:
+      # 整站在密码后面，所以 401 才是「nginx 活着且密码层生效」。
+      test: ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1/ 2>&1 | grep -q ' 401 '"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # cloudflared: 隧道。那条唯一的 Public Hostname 在 Cloudflare 后台配，不在这里。
+  # 它只和 proxy 共享 edge 网络 —— 后台哪怕配错，它也够不到 frontend、backend 和 backup。
+  cloudflared:
+    profiles: ["public"]
+    image: cloudflare/cloudflared:${CLOUDFLARED_TAG:-2025.11.1}
+    container_name: finance-cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      # 空的话 cloudflared 会退出并重启，看它的日志（docs/public-access.md）。
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      proxy:
+        condition: service_healthy
+    networks:
+      - edge
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 networks:
   finance-network:
     driver: bridge
+  # 只有 proxy 和隧道连接器在这张网上。
+  edge:
+    name: finance-public-edge

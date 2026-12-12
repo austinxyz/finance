@@ -96,6 +96,23 @@ docker buildx build \
   .
 cd ..
 
+# Build and push the public-entrance proxy image.
+#
+# It is only used with `docker compose --profile public`. Building it always
+# keeps the tag in step with the other three: an image left behind at an older
+# tag is the kind of thing nobody notices until the proxy is the one container
+# running last month's config.
+echo ""
+echo "🏗️ Building proxy image for linux/amd64 and linux/arm64..."
+cd deploy/proxy
+docker buildx build \
+  --platform linux/amd64,linux/arm64 \
+  -t ${DOCKER_USERNAME}/finance-proxy:${VERSION} \
+  -t ${DOCKER_USERNAME}/finance-proxy:latest \
+  --push \
+  .
+cd ../..
+
 echo ""
 echo "✅ Multi-platform images built and pushed successfully!"
 echo ""
@@ -110,6 +127,10 @@ echo ""
 echo "Backup images:"
 echo "  - ${DOCKER_USERNAME}/finance-backup:${VERSION} (amd64 + arm64)"
 echo "  - ${DOCKER_USERNAME}/finance-backup:latest (amd64 + arm64)"
+echo ""
+echo "Proxy images (public entrance, --profile public only):"
+echo "  - ${DOCKER_USERNAME}/finance-proxy:${VERSION} (amd64 + arm64)"
+echo "  - ${DOCKER_USERNAME}/finance-proxy:latest (amd64 + arm64)"
 echo ""
 echo "🔍 To verify platforms:"
 echo "   docker buildx imagetools inspect ${DOCKER_USERNAME}/finance-backend:latest"

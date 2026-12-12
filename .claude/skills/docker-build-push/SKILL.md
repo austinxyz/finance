@@ -23,6 +23,7 @@ Build and push multi-architecture Docker images using the existing `build-multia
 2. Logs into Docker Hub (xuaustin account)
 3. Builds backend image: `xuaustin/finance-backend:VERSION` + `latest`
 4. Builds frontend image: `xuaustin/finance-frontend:VERSION` + `latest`
+5. Builds proxy image: `xuaustin/finance-proxy:VERSION` + `latest` (public entrance; only used with `--profile public`)
 5. Pushes to Docker Hub with both amd64 and arm64 platforms
 
 ## Verification
