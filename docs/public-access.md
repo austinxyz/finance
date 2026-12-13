@@ -124,6 +124,7 @@ docker compose --profile public logs cloudflared
 | 浏览器 502 或 1033 | Public Hostname 的 URL 不是 `proxy:80`，或隧道没连上 |
 | 登录接口返回 429 | 触到了那条 12 次/分钟的限流。等一分钟；如果是正常使用就太紧了，调 `default.conf` 里的 `zone=login` |
 | 一直弹用户名密码框 | 外层密码不对；用户名默认是 `owner`，除非生成时改了。这一步还没到 app 的登录 |
+| `verify-public.py` 每一条都 FAIL，连「没密码时该 401」也 FAIL | 多半根本没连上。脚本现在会先探一次、打出原因就退出；若打的是 `error code: 1010`，是 Cloudflare 的 Browser Integrity Check 按 User-Agent 挡掉了核验工具 —— 请求没到 NAS，和密码层无关。在 Cloudflare 给这个 hostname 加一条跳过 BIC 的 WAF 规则（或关掉 BIC），别去伪装成浏览器：核验工具骗过了防护，核验的就不是真实路径 |
 | 输对了外层密码，app 登录说密码错 | 两个密码是两回事：外层是 `make-htpasswd.py` 生成的，app 的是 `users` 表里的 |
 
 ## 八、换密码、轮换 token、下架

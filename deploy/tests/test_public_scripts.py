@@ -21,6 +21,12 @@ def run(script, *args, env=None, stdin=None):
     import os
 
     environment = {"PATH": os.environ.get("PATH", ""), "PYTHONIOENCODING": "utf-8"}
+    # Windows 的 Winsock 要 SystemRoot 才能加载服务提供者；少了它，子进程里每一次
+    # 连接都是 WinError 10106。脚本以前把连不上咽掉，于是这些用例在 Windows 上
+    # 全绿而一个请求都没发出去 —— 绿的是「什么都没发生」。
+    for name in ("SystemRoot", "SystemDrive", "COMSPEC"):
+        if os.environ.get(name):
+            environment[name] = os.environ[name]
     environment.update(env or {})
     return subprocess.run(
         [sys.executable, "-I", str(script), *args],
@@ -250,7 +256,10 @@ def test_a_garbage_answer_is_a_failed_check_not_a_crash():
         result = run(VERIFY, f"http://127.0.0.1:{listener.getsockname()[1]}", env=CREDENTIALS)
     finally:
         listener.close()
-    assert result.returncode == 1 and "Traceback" not in result.stderr and "FAIL" in result.stdout
+    # 垃圾应答 = 没有任何东西好好答话，所以和连不上同一类：报原因，别打 18 行假 FAIL。
+    # 这个用例保的是「不崩」，不是「一定要打 FAIL」。
+    assert result.returncode == 2 and "Traceback" not in result.stderr
+    assert "answers 401" not in result.stdout and result.stderr.strip()
 
 
 def test_a_malformed_address_or_closed_input_is_refused_with_a_message_not_a_crash(serve):
@@ -258,3 +267,47 @@ def test_a_malformed_address_or_closed_input_is_refused_with_a_message_not_a_cra
     assert bad.returncode == 2 and "Traceback" not in bad.stderr
     closed = run(VERIFY, serve(), stdin="")
     assert closed.returncode == 2 and "Traceback" not in closed.stderr
+
+
+# —— 连不上 / 被中间层挡住，不能报成「密码层坏了」——————————————————
+#
+# 真实事故：Cloudflare 的 Browser Integrity Check 在边缘回了 403（error code: 1010），
+# 请求根本没到 NAS。脚本却打了 18 行 FAIL，每一行都在说某个路径「没有要密码」。
+# 那 18 行全是假的：它们描述的是一次从未发生的问询。连不上就得说连不上。
+
+def _refusing_server(status, body=b"error code: 1010\n"):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def test_an_address_that_does_not_answer_says_so_instead_of_faking_18_checks():
+    result = run(VERIFY, "http://127.0.0.1:9", env=CREDENTIALS)
+    assert result.returncode != 0
+    combined = result.stdout + result.stderr
+    # 一行都不许出现：没问过的问题不能有答案。
+    assert "answers 401" not in combined
+    assert "is not refused" not in combined
+
+
+def test_a_middlebox_refusal_is_reported_as_such_not_as_a_missing_password():
+    httpd = _refusing_server(403)
+    try:
+        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        result = run(VERIFY, base, env=CREDENTIALS)
+        assert result.returncode != 0
+        combined = result.stdout + result.stderr
+        assert "answers 401" not in combined
+        assert "403" in combined
+    finally:
+        httpd.shutdown()
