@@ -10,10 +10,13 @@ request.interceptors.request.use(
   config => {
     const timestamp = Date.now()
 
-    // Add Authorization header if token exists
+    // JWT 走 X-App-Token，不走 Authorization。
+    // Authorization 留给公网入口的 Basic 密码 —— 覆盖它会让浏览器丢掉外层凭据，
+    // 每个 API 调用都被挡在密码层外（401 + 重新弹框）。前端容器的 nginx 会把这个头
+    // 翻译回 `Authorization: Bearer`，后端不受影响。详见 docs/public-access.md。
     const token = localStorage.getItem('token')
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`
+      config.headers['X-App-Token'] = token
     }
 
     // Enhanced logging with full URL and params

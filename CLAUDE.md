@@ -223,6 +223,13 @@ Hibernate 建表失败不致命，只在启动日志里留一行。部署带新�
 `jakarta.transaction.Transactional`，它没有 `readOnly`。要么用
 `org.springframework.transaction.annotation.Transactional`，要么别写这个属性。
 
+**公网入口开着时，登录后每个 API 调用都 401 并弹框** → 外层 Basic 密码和应用 JWT
+抢同一个 `Authorization` 头。浏览器拿到 Basic 凭据后会自动给同源请求带上，axios 若用
+`Bearer <jwt>` 覆盖它，`deploy/proxy` 的 `auth_basic` 就看不到 Basic。所以前端用
+`X-App-Token` 发 JWT，`frontend/nginx.conf` 顶部的 map 再翻译回 `Authorization: Bearer`
+（有就换、没有就透传，LAN 直连和导入工具不受影响）。后端 153 处 `@RequestHeader("Authorization")`
+一处都没动。**要加任何新的前端请求头之前，先想清楚它会不会撞上代理层已经占用的头。**
+
 ## External Documentation
 
 For detailed information not covered by these guardrails:
